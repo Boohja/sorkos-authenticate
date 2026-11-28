@@ -25,65 +25,69 @@ spl_autoload_register(static function (string $class): void {
     }
 });
 
-$config = require __DIR__ . '/app/config/config.php';
-
-$baseUrl = (string) ($config['app']['base_url'] ?? '');
-$baseUsesHttps = parse_url($baseUrl, PHP_URL_SCHEME) === 'https';
-$production = ($config['app']['env'] ?? '') === 'production';
-$https = !in_array(strtolower((string) ($_SERVER['HTTPS'] ?? '')), ['', 'off', '0'], true);
-$proxyIps = (array) ($config['app']['https_proxy_ips'] ?? []);
-if (!$https && ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? null) === 'https'
-    && in_array($_SERVER['REMOTE_ADDR'] ?? null, $proxyIps, true)) {
-    $https = true;
-}
-
-if ($https) {
-    $_SERVER['HTTPS'] = 'on';
-}
-
-$secureCookie = $https || $production || $baseUsesHttps;
 $requestPath = rawurldecode((string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH));
 
 $isAdminRequest = preg_match('~^/+(?:public/+)?(?:index\.php/+)?admin(?:/|$)~i', $requestPath) === 1;
-if (!$https && $secureCookie && $isAdminRequest) {
-    header('Cache-Control: no-store');
-    if ($baseUsesHttps) {
-        // Use the configured origin. A 303 never forwards the password POST.
-        header('Location: ' . rtrim($baseUrl, '/') . '/admin/login', true, 303);
-    } else {
-        http_response_code(403);
-        header('Content-Type: text/plain; charset=UTF-8');
-        echo 'Admin sign-in requires a configured HTTPS base URL.';
-    }
-    return;
-}
 
-if (session_status() !== PHP_SESSION_ACTIVE) {
-    if ($isAdminRequest) {
-        session_name($https ? '__Host-sorkos-admin' : 'sorkos-admin-local');
+if ($isAdminRequest) {
+    $config = require __DIR__ . '/app/config/config.php';
+
+    $baseUrl = (string) ($config['app']['base_url'] ?? '');
+    $baseUsesHttps = parse_url($baseUrl, PHP_URL_SCHEME) === 'https';
+    $production = ($config['app']['env'] ?? '') === 'production';
+    $https = !in_array(strtolower((string) ($_SERVER['HTTPS'] ?? '')), ['', 'off', '0'], true);
+    $proxyIps = (array) ($config['app']['https_proxy_ips'] ?? []);
+    if (!$https && ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? null) === 'https'
+        && in_array($_SERVER['REMOTE_ADDR'] ?? null, $proxyIps, true)) {
+        $https = true;
     }
 
-    $sessionStarted = session_start([
-        'use_strict_mode' => 1,
-        'use_only_cookies' => 1,
-        'use_trans_sid' => 0,
-        'cookie_secure' => $secureCookie,
-        'cookie_httponly' => true,
-        'cookie_samesite' => 'Lax',
-        'cookie_domain' => '',
-        'cookie_path' => '/',
-    ]);
+    if ($https) {
+        $_SERVER['HTTPS'] = 'on';
+    }
 
-    if (!$sessionStarted && $isAdminRequest) {
-        http_response_code(503);
+    $secureCookie = $https || $production || $baseUsesHttps;
+    if (!$https && $secureCookie) {
         header('Cache-Control: no-store');
-        header('Content-Type: text/plain; charset=UTF-8');
-        echo 'The admin session could not be started.';
+        if ($baseUsesHttps) {
+            // Use the configured origin. A 303 never forwards the password POST.
+            header('Location: ' . rtrim($baseUrl, '/') . '/admin/login', true, 303);
+        } else {
+            http_response_code(403);
+            header('Content-Type: text/plain; charset=UTF-8');
+            echo 'Admin sign-in requires a configured HTTPS base URL.';
+        }
         return;
     }
+
+    if (session_status() !== PHP_SESSION_ACTIVE) {
+        session_name($https ? '__Host-sorkos-admin' : 'sorkos-admin-local');
+
+        $sessionStarted = session_start([
+            'use_strict_mode' => 1,
+            'use_only_cookies' => 1,
+            'use_trans_sid' => 0,
+            'cookie_secure' => $secureCookie,
+            'cookie_httponly' => true,
+            'cookie_samesite' => 'Lax',
+            'cookie_domain' => '',
+            'cookie_path' => '/',
+        ]);
+
+        if (!$sessionStarted) {
+            http_response_code(503);
+            header('Cache-Control: no-store');
+            header('Content-Type: text/plain; charset=UTF-8');
+            echo 'The admin session could not be started.';
+            return;
+        }
+    }
+} elseif (session_status() !== PHP_SESSION_ACTIVE) {
+    session_start();
 }
 
 $f3 = Base::instance();
+$config ??= require __DIR__ . '/app/config/config.php';
 
 $f3->set('TEMP', __DIR__ . '/tmp/');
 $f3->set('AUTOLOAD', __DIR__ . '/app/controllers/|' . __DIR__ . '/app/models/|' . __DIR__ . '/app/services/');
