@@ -5,9 +5,10 @@
             <p><a href="/admin/clients">Back to clients</a></p>
             <h1>{{ @client.display_name }}</h1>
         </div>
-        <form method="post" action="/admin/logout">
-            <button class="button" type="submit">Sign Out</button>
-        </form>
+        <div class="admin-client-actions">
+            <a class="button primary" href="/admin/clients/{{ @client.id }}/edit">Edit client</a>
+            <a class="button" href="/admin/clients/{{ @client.id }}/duplicate">Duplicate</a>
+        </div>
     </div>
 
     <div class="detail-grid">
@@ -21,8 +22,8 @@
                 <dt>Domain</dt><dd>{{ @client.domain ?: '-' }}</dd>
                 <dt>Status</dt><dd>{{ @client.is_active ? 'Active' : 'Inactive' }}</dd>
                 <dt>Confidential</dt><dd>{{ @client.is_confidential ? 'Yes' : 'No' }}</dd>
-                <dt>Client Secret</dt><dd>{{ @client.client_secret_hash ? 'Provided' : 'Not provided' }}</dd>
-                <dt>Signed Auth Requests</dt><dd>{{ @client.request_signing_key ? 'Ready' : 'Pending next verified secret use' }}</dd>
+                <dt>Client Secret</dt><dd>{{ @has_secret ? 'Provided' : 'Not provided' }}</dd>
+                <dt>Signed Auth Requests</dt><dd>{{ @has_signing_key ? 'Ready' : 'Pending next verified secret use' }}</dd>
                 <dt>Created</dt><dd>{{ @client.created_at }}</dd>
                 <dt>Updated</dt><dd>{{ @client.updated_at }}</dd>
             </dl>
@@ -37,81 +38,42 @@
         </section>
     </div>
 
-    <h2>Client Secret</h2>
-    <form class="form-stack" method="post" action="/admin/clients/{{ @client.id }}/secret">
-        <label for="client_secret">New client secret</label>
-        <input id="client_secret" name="client_secret" type="text" autocomplete="off">
-        <button class="button primary" type="submit">Store Secret Hash</button>
-    </form>
-
-    <h2>Redirect URIs</h2>
-    <div class="table-wrap">
-        <table class="data-table">
-            <thead>
-                <tr>
-                    <th>Redirect URI</th>
-                    <th>Created</th>
-                    <th>Action</th>
-                </tr>
-            </thead>
-            <tbody>
-                <repeat group="{{ @redirect_uris }}" value="{{ @redirect }}">
-                    <tr>
-                        <td><code>{{ @redirect.redirect_uri }}</code></td>
-                        <td>{{ @redirect.created_at }}</td>
-                        <td>
-                            <form method="post" action="/admin/clients/{{ @client.id }}/redirect-uris/{{ @redirect.id }}/delete">
-                                <button class="button danger-button" type="submit">Delete</button>
-                            </form>
-                        </td>
-                    </tr>
-                </repeat>
-            </tbody>
-        </table>
-    </div>
-    <form class="form-inline" method="post" action="/admin/clients/{{ @client.id }}/redirect-uris">
-        <label for="redirect_uri">New redirect URI</label>
-        <input id="redirect_uri" name="redirect_uri" type="url" placeholder="https://example.com/auth/callback">
-        <button class="button primary" type="submit">Add Redirect URI</button>
-    </form>
-
     <div class="configuration-grid">
-        <repeat group="{{ @configuration_groups }}" value="{{ @configuration_group }}">
-            <section class="configuration-section">
-                <h2>{{ @configuration_group.title }}</h2>
-
-                <check if="{{ count(@configuration_group.entries) }}">
-                    <div class="configuration-entries">
-                        <repeat group="{{ @configuration_group.entries }}" value="{{ @configuration_entry }}">
-                            <div class="configuration-entry">
-                                <div>
-                                    <strong>{{ @configuration_entry.label }}</strong>
-                                    <code>{{ @configuration_entry.value }}</code>
-                                </div>
-                                <form method="post" action="/admin/clients/{{ @client.id }}/configuration/{{ @configuration_group.key }}/{{ urlencode(@configuration_entry.key) }}/delete">
-                                    <button class="button danger-button" type="submit">Remove</button>
-                                </form>
-                            </div>
-                        </repeat>
-                    </div>
-                </check>
-
-                <check if="{{ count(@configuration_group.available) }}">
-                    <form class="configuration-add-form" method="post" action="/admin/clients/{{ @client.id }}/configuration/{{ @configuration_group.key }}">
-                        <div>
-                            <label for="{{ @configuration_group.key }}-key">Entry</label>
-                            <select id="{{ @configuration_group.key }}-key" name="config_key" data-configuration-select>
-                                <repeat group="{{ @configuration_group.available }}" value="{{ @available_entry }}">
-                                    <option value="{{ @available_entry.key }}" data-input-type="{{ @available_entry.input_type }}" data-placeholder="{{ @available_entry.placeholder }}">{{ @available_entry.label }}</option>
+        <section class="configuration-section">
+            <h2>Redirect URIs</h2>
+            <check if="{{ @redirect_uris }}">
+                <true>
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr><th scope="col">Redirect URI</th><th scope="col">Created</th></tr>
+                            </thead>
+                            <tbody>
+                                <repeat group="{{ @redirect_uris }}" value="{{ @redirect }}">
+                                    <tr><td><code>{{ @redirect.redirect_uri }}</code></td><td>{{ @redirect.created_at }}</td></tr>
                                 </repeat>
-                            </select>
+                            </tbody>
+                        </table>
+                    </div>
+                </true>
+                <false><p class="muted">No redirect URIs configured.</p></false>
+            </check>
+        </section>
+
+        <repeat group="{{ @configuration_groups }}" value="{{ @group }}">
+            <section class="configuration-section">
+                <h2>{{ @group.title }}</h2>
+                <check if="{{ @group.entries }}">
+                    <true>
+                        <div class="configuration-entries">
+                            <repeat group="{{ @group.entries }}" value="{{ @entry }}">
+                                <div class="configuration-entry">
+                                    <div><strong>{{ @entry.label }}</strong><code>{{ @entry.value }}</code></div>
+                                </div>
+                            </repeat>
                         </div>
-                        <div>
-                            <label for="{{ @configuration_group.key }}-value">Value</label>
-                            <input id="{{ @configuration_group.key }}-value" name="config_value" type="text" data-configuration-value required>
-                        </div>
-                        <button class="button primary" type="submit">Add entry</button>
-                    </form>
+                    </true>
+                    <false><p class="muted">No entries configured.</p></false>
                 </check>
             </section>
         </repeat>

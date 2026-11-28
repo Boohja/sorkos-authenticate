@@ -5,15 +5,17 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Services\AdminAuthService;
+use App\Services\AdminClientService;
 use App\Services\ClientConfigurationService;
-use App\Services\ClientRequestSigner;
 use Base;
+use DomainException;
 use PDO;
 
 class AdminController
 {
     public function loginForm(Base $f3): void
     {
+        $this->protectResponse($f3);
         if ($this->auth($f3)->currentAdmin() !== null) {
             $f3->reroute('/admin/clients');
             return;
@@ -24,13 +26,17 @@ class AdminController
 
     public function login(Base $f3): void
     {
-        $auth = $this->auth($f3);
+        $this->protectResponse($f3);
+        if (!$this->verifyCsrf($f3)) {
+            return;
+        }
 
-        if ($auth->attempt(
-            (string) $f3->get('POST.username'),
-            (string) $f3->get('POST.password'),
-            (string) $f3->get('POST.otp')
-        )) {
+        $username = $f3->get('POST.username');
+        $password = $f3->get('POST.password');
+        $otp = $f3->get('POST.otp');
+        if (is_string($username) && is_string($password) && is_string($otp)
+            && preg_match('/^[0-9]{6}$/D', $otp)
+            && $this->auth($f3)->attempt($username, $password, $otp)) {
             $f3->reroute('/admin/clients');
             return;
         }
@@ -40,6 +46,10 @@ class AdminController
 
     public function logout(Base $f3): void
     {
+        if ($this->requireAdmin($f3) === null || !$this->verifyCsrf($f3)) {
+            return;
+        }
+
         $this->auth($f3)->logout();
         $f3->reroute('/admin/login');
     }
@@ -64,166 +74,114 @@ class AdminController
         $f3->set('title', 'Admin Clients');
         $f3->set('html_lang', 'en');
         $f3->set('active_nav', 'admin');
-        $f3->set('admin', $admin);
+        $f3->set('csrf', $this->csrfToken());
         $f3->set('clients', $stmt->fetchAll(PDO::FETCH_ASSOC));
         echo \Template::instance()->render('admin_clients.html');
     }
 
     public function clientDetail(Base $f3): void
     {
-        $admin = $this->requireAdmin($f3);
-
-        if ($admin === null) {
+        if ($this->requireAdmin($f3) === null) {
             return;
         }
 
-        $clientId = (int) $f3->get('PARAMS.id');
-        $db = $f3->get('DB');
-        $stmt = $db->pdo()->prepare('SELECT * FROM auth_clients WHERE id = :id LIMIT 1');
-        $stmt->execute(['id' => $clientId]);
-        $client = $stmt->fetch(PDO::FETCH_ASSOC);
+        $id = $this->clientId($f3);
+        if ($id === null) {
+            return;
+        }
 
-        if (!is_array($client)) {
+        $clients = new AdminClientService($f3->get('DB')->pdo());
+        $client = $clients->find($id);
+        if ($client === null) {
             $f3->error(404);
             return;
         }
 
-        $redirectStmt = $db->pdo()->prepare('SELECT id, redirect_uri, created_at FROM auth_client_redirect_uris WHERE client_id = :client_id ORDER BY id ASC');
-        $redirectStmt->execute(['client_id' => $clientId]);
-
         $f3->set('title', 'Admin Client');
         $f3->set('html_lang', 'en');
         $f3->set('active_nav', 'admin');
-        $f3->set('admin', $admin);
+        $f3->set('has_secret', !empty($client['client_secret_hash']));
+        $f3->set('has_signing_key', !empty($client['request_signing_key']));
+        unset($client['client_secret_hash'], $client['request_signing_key']);
+
         $f3->set('client', $client);
-        $f3->set('redirect_uris', $redirectStmt->fetchAll(PDO::FETCH_ASSOC));
+        $f3->set('redirect_uris', $clients->redirects($id));
         $f3->set('configuration_groups', (new ClientConfigurationService())->groups($client));
         echo \Template::instance()->render('admin_client_detail.html');
     }
 
-    public function updateClientSecret(Base $f3): void
+    public function clientEditor(Base $f3, string $mode): void
     {
         $admin = $this->requireAdmin($f3);
-
-        if ($admin === null) {
+        $isPost = $f3->get('VERB') === 'POST';
+        if ($admin === null || ($isPost && !$this->verifyCsrf($f3))) {
             return;
         }
 
-        $clientId = (int) $f3->get('PARAMS.id');
-        $secret = (string) $f3->get('POST.client_secret');
-
-        if (trim($secret) !== '') {
-            $stmt = $f3->get('DB')->pdo()->prepare(
-                'UPDATE auth_clients
-                 SET client_secret_hash = :client_secret_hash,
-                     request_signing_key = :request_signing_key,
-                     updated_at = :updated_at
-                 WHERE id = :id'
-            );
-            $stmt->execute([
-                'id' => $clientId,
-                'client_secret_hash' => password_hash($secret, PASSWORD_DEFAULT),
-                'request_signing_key' => ClientRequestSigner::deriveKey($secret),
-                'updated_at' => date('Y-m-d H:i:s'),
-            ]);
-        }
-
-        $f3->reroute('/admin/clients/' . $clientId);
-    }
-
-    public function addRedirectUri(Base $f3): void
-    {
-        $admin = $this->requireAdmin($f3);
-
-        if ($admin === null) {
+        $id = $mode === 'create' ? null : $this->clientId($f3);
+        if ($mode !== 'create' && $id === null) {
             return;
         }
 
-        $clientId = (int) $f3->get('PARAMS.id');
-        $redirectUri = trim((string) $f3->get('POST.redirect_uri'));
-
-        if ($redirectUri !== '') {
-            $stmt = $f3->get('DB')->pdo()->prepare(
-                'INSERT INTO auth_client_redirect_uris (client_id, redirect_uri, created_at) VALUES (:client_id, :redirect_uri, :created_at)'
-            );
-            $stmt->execute([
-                'client_id' => $clientId,
-                'redirect_uri' => $redirectUri,
-                'created_at' => date('Y-m-d H:i:s'),
-            ]);
-        }
-
-        $f3->reroute('/admin/clients/' . $clientId);
-    }
-
-    public function deleteRedirectUri(Base $f3): void
-    {
-        $admin = $this->requireAdmin($f3);
-
-        if ($admin === null) {
+        $clients = new AdminClientService($f3->get('DB')->pdo());
+        $source = $id === null ? [] : $clients->find($id);
+        if ($source === null) {
+            $f3->error(404);
             return;
         }
 
-        $clientId = (int) $f3->get('PARAMS.id');
-        $redirectId = (int) $f3->get('PARAMS.redirect_id');
-        $stmt = $f3->get('DB')->pdo()->prepare(
-            'DELETE FROM auth_client_redirect_uris WHERE id = :id AND client_id = :client_id'
-        );
-        $stmt->execute([
-            'id' => $redirectId,
-            'client_id' => $clientId,
+        $post = null;
+        $error = '';
+        if ($isPost) {
+            $post = (array) $f3->get('POST');
+
+            try {
+                $savedId = $clients->save($mode, $id, $post, (int) $admin['id']);
+                $f3->reroute('/admin/clients/' . $savedId);
+                return;
+            } catch (DomainException $exception) {
+                $error = $exception->getMessage();
+                $f3->status(422);
+            }
+        }
+
+        $fields = [];
+        foreach (AdminClientService::FIELDS as $key => [$label, $limit, $default]) {
+            $fields[$key] = [
+                'label' => $label,
+                'limit' => $limit,
+                'required' => in_array($key, ['client_id', 'name', 'display_name', 'default_language'], true),
+                'value' => $post === null ? ($source[$key] ?? $default) : AdminClientService::input($post, $key),
+            ];
+        }
+
+        $detailUrl = $id === null ? '/admin/clients' : '/admin/clients/' . $id;
+        $title = match ($mode) {
+            'edit' => 'Edit client',
+            'duplicate' => 'Duplicate client',
+            default => 'New client',
+        };
+
+        $redirects = $id === null || $post !== null ? [] : $clients->redirects($id);
+        $f3->mset([
+            'title' => $title,
+            'html_lang' => 'en',
+            'active_nav' => 'admin',
+            'editor_mode' => $mode,
+            'source_name' => $source['display_name'] ?? '',
+            'back_url' => $detailUrl,
+            'save_url' => $detailUrl . '/' . ($mode === 'create' ? 'new' : $mode),
+            'csrf' => $this->csrfToken(),
+            'form_error' => $error,
+            'has_secret' => $mode === 'edit' && !empty($source['client_secret_hash']),
+            'client_fields' => array_slice($fields, 0, 4, true),
+            'login_fields' => array_slice($fields, 4, null, true),
+            'is_active' => $post === null ? ($source['is_active'] ?? true) : AdminClientService::input($post, 'is_active') === '1',
+            'is_confidential' => $post === null ? ($source['is_confidential'] ?? true) : AdminClientService::input($post, 'is_confidential') === '1',
+            'redirect_text' => $post === null ? implode("\n", array_column($redirects, 'redirect_uri')) : AdminClientService::input($post, 'redirect_uris'),
+            'configuration_groups' => (new ClientConfigurationService())->formGroups($source, $post),
         ]);
-
-        $f3->reroute('/admin/clients/' . $clientId);
-    }
-
-    public function addConfigurationEntry(Base $f3): void
-    {
-        if ($this->requireAdmin($f3) === null) {
-            return;
-        }
-
-        $clientId = (int) $f3->get('PARAMS.id');
-        $group = trim((string) $f3->get('PARAMS.group'));
-        $key = trim((string) $f3->get('POST.config_key'));
-        $value = (string) $f3->get('POST.config_value');
-        $service = new ClientConfigurationService();
-        $column = $service->column($group);
-
-        if ($column !== null) {
-            $current = $this->clientConfigurationValue($f3, $clientId, $column);
-            $updated = $service->add($current, $group, $key, $value);
-
-            if ($updated !== null) {
-                $this->storeClientConfiguration($f3, $clientId, $column, $updated);
-            }
-        }
-
-        $f3->reroute('/admin/clients/' . $clientId);
-    }
-
-    public function deleteConfigurationEntry(Base $f3): void
-    {
-        if ($this->requireAdmin($f3) === null) {
-            return;
-        }
-
-        $clientId = (int) $f3->get('PARAMS.id');
-        $group = trim((string) $f3->get('PARAMS.group'));
-        $key = trim((string) $f3->get('PARAMS.key'));
-        $service = new ClientConfigurationService();
-        $column = $service->column($group);
-
-        if ($column !== null) {
-            $current = $this->clientConfigurationValue($f3, $clientId, $column);
-            $updated = $service->remove($current, $group, $key);
-
-            if ($updated !== null) {
-                $this->storeClientConfiguration($f3, $clientId, $column, $updated);
-            }
-        }
-
-        $f3->reroute('/admin/clients/' . $clientId);
+        echo \Template::instance()->render('admin_client_editor.html');
     }
 
     private function renderLogin(Base $f3, bool $invalid): void
@@ -232,11 +190,13 @@ class AdminController
         $f3->set('html_lang', 'en');
         $f3->set('active_nav', 'admin');
         $f3->set('invalid_login', $invalid);
+        $f3->set('csrf', $this->csrfToken());
         echo \Template::instance()->render('admin_login.html');
     }
 
     private function requireAdmin(Base $f3): ?array
     {
+        $this->protectResponse($f3);
         $admin = $this->auth($f3)->currentAdmin();
 
         if ($admin === null) {
@@ -247,29 +207,55 @@ class AdminController
         return $admin;
     }
 
+    private function csrfToken(): string
+    {
+        return $_SESSION['admin_csrf'] ??= bin2hex(random_bytes(32));
+    }
+
+    private function verifyCsrf(Base $f3): bool
+    {
+        $expected = $_SESSION['admin_csrf'] ?? null;
+        $submitted = $f3->get('POST.csrf');
+        if (!is_string($expected) || !is_string($submitted) || !hash_equals($expected, $submitted)) {
+            $f3->error(403, 'Your request could not be verified. Reload the admin page and try again.');
+            return false;
+        }
+
+        return true;
+    }
+
+    private function clientId(Base $f3): ?int
+    {
+        $id = filter_var($f3->get('PARAMS.id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($id === false) {
+            $f3->error(404);
+            return null;
+        }
+
+        return $id;
+    }
+
+    private function protectResponse(Base $f3): void
+    {
+        $f3->set('DEBUG', 0);
+        $f3->set('XFRAME', 'DENY');
+        $f3->expire();
+        header("Content-Security-Policy: script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+        header('Referrer-Policy: no-referrer');
+
+        $f3->set('ONERROR', static function (Base $f3): bool {
+            if ((int) $f3->get('ERROR.code') < 500) {
+                return false;
+            }
+
+            header('Content-Type: text/plain; charset=UTF-8');
+            echo 'The admin request could not be completed.';
+            return true;
+        });
+    }
+
     private function auth(Base $f3): AdminAuthService
     {
         return new AdminAuthService($f3->get('DB'));
-    }
-
-    private function clientConfigurationValue(Base $f3, int $clientId, string $column): string
-    {
-        $stmt = $f3->get('DB')->pdo()->prepare(sprintf('SELECT %s FROM auth_clients WHERE id = :id LIMIT 1', $column));
-        $stmt->execute(['id' => $clientId]);
-
-        return (string) ($stmt->fetchColumn() ?: '');
-    }
-
-    private function storeClientConfiguration(Base $f3, int $clientId, string $column, string $json): void
-    {
-        $stmt = $f3->get('DB')->pdo()->prepare(sprintf(
-            'UPDATE auth_clients SET %s = :configuration, updated_at = :updated_at WHERE id = :id',
-            $column
-        ));
-        $stmt->execute([
-            'configuration' => $json,
-            'updated_at' => date('Y-m-d H:i:s'),
-            'id' => $clientId,
-        ]);
     }
 }

@@ -70,6 +70,96 @@ class ClientConfigurationService
         return $groups;
     }
 
+    public function formGroups(array $client, ?array $post): array
+    {
+        $groups = [];
+        foreach (self::DEFINITIONS as $group => $definition) {
+            $values = get_object_vars($this->configurationObject($client, $definition['column']));
+            $fields = [];
+            foreach ($definition['keys'] as $key => $field) {
+                $fields[] = [
+                    'key' => $key,
+                    'label' => $field['label'],
+                    'placeholder' => $field['placeholder'],
+                    'value' => $post === null
+                        ? $this->displayValue($values[$key] ?? '')
+                        : AdminClientService::input((array) ($post['config'][$group] ?? []), $key),
+                ];
+            }
+
+            $additional = [];
+            foreach (array_diff_key($values, $definition['keys']) as $key => $value) {
+                if ($group === 'settings' && $key === 'response_types') {
+                    continue;
+                }
+                $additional[] = [
+                    'key' => (string) $key,
+                    'value' => $this->displayValue($value),
+                    'remove' => in_array((string) $key, (array) ($post['remove_config'][$group] ?? []), true),
+                ];
+            }
+
+            $groups[] = [
+                'key' => $group,
+                'title' => $definition['title'],
+                'fields' => $fields,
+                'additional' => $additional,
+            ];
+        }
+
+        return $groups;
+    }
+
+    public function applyForm(array $source, array $post): array
+    {
+        $result = [];
+        foreach (self::DEFINITIONS as $group => $definition) {
+            $column = $definition['column'];
+            $values = $this->configurationObject($source, $column);
+            $original = clone $values;
+            $submitted = (array) ($post['config'][$group] ?? []);
+
+            foreach ($definition['keys'] as $key => $field) {
+                if (!array_key_exists($key, $submitted)) {
+                    continue;
+                }
+                $value = AdminClientService::input($submitted, $key);
+                if ($value === $this->displayValue($values->$key ?? '')) {
+                    continue;
+                }
+                if (trim($value) === '') {
+                    unset($values->$key);
+                    continue;
+                }
+                $normalized = $this->normalizeValue($value, $field['type']);
+                if ($normalized === null || !mb_check_encoding($value, 'UTF-8')) {
+                    throw new \DomainException('Enter a valid value for ' . $field['label'] . '.');
+                }
+                $values->$key = $normalized;
+            }
+
+            foreach ((array) ($post['remove_config'][$group] ?? []) as $key) {
+                if (is_string($key) && !isset($definition['keys'][$key]) && !($group === 'settings' && $key === 'response_types')) {
+                    unset($values->$key);
+                }
+            }
+
+            $result[$column] = (array) $original === (array) $values
+                ? ($source[$column] ?? null)
+                : json_encode($values, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        }
+
+        return $result;
+    }
+
+    private function configurationObject(array $client, string $column): \stdClass
+    {
+        $value = json_decode((string) ($client[$column] ?? ''));
+        return $value instanceof \stdClass ? $value : (object) (is_array($value) ? $value : []);
+    }
+
+
+
     public function add(string $currentJson, string $group, string $key, string $value): ?string
     {
         $definition = self::DEFINITIONS[$group]['keys'][$key] ?? null;
@@ -152,8 +242,13 @@ class ClientConfigurationService
 
     private function displayValue(mixed $value): string
     {
-        if (is_array($value)) {
+        if (is_array($value) && array_is_list($value)
+            && count(array_filter($value, 'is_scalar')) === count($value)) {
             return implode(', ', array_map('strval', $value));
+        }
+
+        if (is_array($value) || is_object($value)) {
+            return json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '';
         }
 
         if (is_bool($value)) {

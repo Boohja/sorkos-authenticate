@@ -1,0 +1,105 @@
+<include href="_layout_start.html" />
+<section class="panel wide">
+    <div class="admin-heading">
+        <div>
+            <p><a href="{{ @back_url }}">{{ @editor_mode === 'create' ? 'Back to clients' : 'Back to client' }}</a></p>
+            <h1>{{ @title }}</h1>
+            <check if="{{ @source_name }}"><p>{{ @source_name }}</p></check>
+        </div>
+    </div>
+
+    <check if="{{ @form_error }}">
+        <p class="error" role="alert">{{ @form_error }}</p>
+    </check>
+
+    <form class="admin-client-form" method="post" action="{{ @save_url }}">
+        <input name="csrf" type="hidden" value="{{ @csrf }}">
+
+        <section class="configuration-section">
+            <h2>Client</h2>
+            <div class="admin-client-fields">
+                <repeat group="{{ @client_fields }}" key="{{ @field_key }}" value="{{ @field }}">
+                    <div>
+                        <label for="{{ @field_key }}">{{ @field.label }}</label>
+                        <input id="{{ @field_key }}" name="{{ @field_key }}" value="{{ @field.value }}" maxlength="{{ @field.limit }}" {{ @field.required ? 'required' : '' }}
+                            aria-describedby="{{ @editor_mode === 'duplicate' && @field_key === 'client_id' ? 'duplicate-id-help' : '' }}">
+                        <check if="{{ @editor_mode === 'duplicate' && @field_key === 'client_id' }}">
+                            <small id="duplicate-id-help">Enter a unique Client ID for the duplicate.</small>
+                        </check>
+                    </div>
+                </repeat>
+                <label class="admin-client-toggle"><input type="checkbox" name="is_active" value="1" {{ @is_active ? 'checked' : '' }}> Active</label>
+                <label class="admin-client-toggle"><input type="checkbox" name="is_confidential" value="1" {{ @is_confidential ? 'checked' : '' }}> Confidential</label>
+            </div>
+        </section>
+
+        <section class="configuration-section">
+            <h2>Login Settings</h2>
+            <div class="admin-client-fields">
+                <repeat group="{{ @login_fields }}" key="{{ @field_key }}" value="{{ @field }}">
+                    <div>
+                        <label for="{{ @field_key }}">{{ @field.label }}</label>
+                        <input id="{{ @field_key }}" name="{{ @field_key }}" value="{{ @field.value }}" maxlength="{{ @field.limit }}" {{ @field.required ? 'required' : '' }}>
+                    </div>
+                </repeat>
+            </div>
+        </section>
+
+        <section class="configuration-section">
+            <h2>Client Secret</h2>
+            <div class="admin-client-fields">
+                <div>
+                    <label for="client_secret">{{ @has_secret ? 'New client secret' : 'Client secret' }}</label>
+                    <input id="client_secret" name="client_secret" type="password" autocomplete="new-password" aria-describedby="secret-help">
+                    <small id="secret-help">
+                        {{ @has_secret ? 'Leave blank to keep the current secret. Use a unique secret when changing it.' : 'Required for confidential clients. Enter a secret unique to this client.' }}
+                    </small>
+                </div>
+            </div>
+        </section>
+
+        <section class="configuration-section">
+            <h2><label for="redirect_uris">Redirect URIs</label></h2>
+            <textarea id="redirect_uris" name="redirect_uris" rows="4" spellcheck="false" aria-describedby="redirect-help">{{ @redirect_text }}</textarea>
+            <small id="redirect-help">Enter one absolute URI per line. Remove a line to delete that redirect.</small>
+        </section>
+
+        <repeat group="{{ @configuration_groups }}" value="{{ @group }}">
+            <section class="configuration-section">
+                <h2>{{ @group.title }}</h2>
+                <div class="admin-client-fields">
+                    <repeat group="{{ @group.fields }}" value="{{ @field }}">
+                        <div>
+                            <label for="{{ @group.key }}-{{ @field.key }}">{{ @field.label }}</label>
+                            <input id="{{ @group.key }}-{{ @field.key }}" name="config[{{ @group.key }}][{{ @field.key }}]"
+                                value="{{ @field.value }}" inputmode="url" placeholder="{{ @field.placeholder }}">
+                        </div>
+                    </repeat>
+                </div>
+                <check if="{{ @group.additional }}">
+                    <div class="configuration-entries">
+                        <repeat group="{{ @group.additional }}" value="{{ @entry }}">
+                            <div class="configuration-entry">
+                                <div>
+                                    <strong>{{ @entry.key }}</strong>
+                                    <code>{{ @entry.value }}</code>
+                                </div>
+                                <label class="admin-client-toggle">
+                                    <input type="checkbox" name="remove_config[{{ @group.key }}][]" value="{{ @entry.key }}"
+                                        {{ @entry.remove ? 'checked' : '' }} aria-label="Remove {{ @entry.key }}"> Remove
+                                </label>
+                            </div>
+                        </repeat>
+                    </div>
+                </check>
+            </section>
+        </repeat>
+
+        <div class="admin-client-actions">
+            <button class="button primary" type="submit">{{ @editor_mode === 'edit' ? 'Save changes' : 'Create client' }}</button>
+            <a class="button" href="{{ @back_url }}">Cancel</a>
+        </div>
+        <p data-form-pending-status role="status" hidden>Saving client&hellip;</p>
+    </form>
+</section>
+<include href="_layout_end.html" />

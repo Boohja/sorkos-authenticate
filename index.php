@@ -25,12 +25,27 @@ spl_autoload_register(static function (string $class): void {
     }
 });
 
+$config = require __DIR__ . '/app/config/config.php';
+
 if (session_status() !== PHP_SESSION_ACTIVE) {
-    session_start();
+    $https = !empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off';
+    $secureCookie = $https
+        || ($config['app']['env'] ?? '') === 'production'
+        || parse_url((string) ($config['app']['base_url'] ?? ''), PHP_URL_SCHEME) === 'https';
+
+    session_start([
+        'use_strict_mode' => 1,
+        'use_only_cookies' => 1,
+        'use_trans_sid' => 0,
+        'cookie_secure' => $secureCookie,
+        'cookie_httponly' => true,
+        'cookie_samesite' => 'Lax',
+        'cookie_domain' => '',
+        'cookie_path' => '/',
+    ]);
 }
 
 $f3 = Base::instance();
-$config = require __DIR__ . '/app/config/config.php';
 
 $f3->set('TEMP', __DIR__ . '/tmp/');
 $f3->set('AUTOLOAD', __DIR__ . '/app/controllers/|' . __DIR__ . '/app/models/|' . __DIR__ . '/app/services/');

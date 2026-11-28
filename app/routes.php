@@ -143,22 +143,14 @@ $f3->route('GET /admin/clients/@id', function (Base $f3): void {
     (new App\Controllers\AdminController())->clientDetail($f3);
 });
 
-$f3->route('POST /admin/clients/@id/secret', function (Base $f3): void {
-    (new App\Controllers\AdminController())->updateClientSecret($f3);
+$f3->route('GET|POST /admin/clients/new', function (Base $f3): void {
+    (new App\Controllers\AdminController())->clientEditor($f3, 'create');
 });
 
-$f3->route('POST /admin/clients/@id/redirect-uris', function (Base $f3): void {
-    (new App\Controllers\AdminController())->addRedirectUri($f3);
+$f3->route('GET|POST /admin/clients/@id/edit', function (Base $f3): void {
+    (new App\Controllers\AdminController())->clientEditor($f3, 'edit');
 });
 
-$f3->route('POST /admin/clients/@id/redirect-uris/@redirect_id/delete', function (Base $f3): void {
-    (new App\Controllers\AdminController())->deleteRedirectUri($f3);
-});
-
-$f3->route('POST /admin/clients/@id/configuration/@group', function (Base $f3): void {
-    (new App\Controllers\AdminController())->addConfigurationEntry($f3);
-});
-
-$f3->route('POST /admin/clients/@id/configuration/@group/@key/delete', function (Base $f3): void {
-    (new App\Controllers\AdminController())->deleteConfigurationEntry($f3);
+$f3->route('GET|POST /admin/clients/@id/duplicate', function (Base $f3): void {
+    (new App\Controllers\AdminController())->clientEditor($f3, 'duplicate');
 });

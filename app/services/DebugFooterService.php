@@ -16,7 +16,10 @@ class DebugFooterService
     {
         $config = $f3->get('APP_CONFIG') ?: [];
 
-        if (empty($config['app']['debug_footer'])) {
+        if (empty($config['app']['debug_footer'])
+            || ($config['app']['env'] ?? '') === 'production'
+            || $f3->get('active_nav') === 'admin'
+            || isset($_SESSION['admin_user_id'])) {
             return '';
         }
 
@@ -46,7 +49,7 @@ class DebugFooterService
             self::row('time', date('c')),
             self::row('language', (string) ($f3->get('LANGUAGE') ?: '')),
             self::row('method', (string) ($f3->get('VERB') ?: ($_SERVER['REQUEST_METHOD'] ?? ''))),
-            self::row('php session', session_name() . '=' . session_id(), ''),
+            self::row('php session active', session_status() === PHP_SESSION_ACTIVE ? 'yes' : 'no'),
         ]);
     }
 
@@ -151,7 +154,10 @@ class DebugFooterService
             $session['pending_authorize'],
             $session['pending_authorize_expired'],
             $session['email_login_challenge'],
-            $session['email_login_mail_sent']
+            $session['email_login_mail_sent'],
+            $session['admin_csrf'],
+            $session['admin_client_csrf'],
+            $session['setup_admin_password']
         );
 
         if ($session === []) {

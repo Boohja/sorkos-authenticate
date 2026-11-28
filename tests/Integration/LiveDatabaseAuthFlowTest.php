@@ -41,6 +41,39 @@ afterEach(function (): void {
     liveDbCleanup($this->pdo, $this->marker);
 });
 
+it('duplicates client configuration while requiring a distinct secret for confidential copies', function (): void {
+    $sourceId = liveDbCreateClient($this->pdo, $this->marker, $this->clientId, $this->redirectUri);
+    $clients = new App\Services\AdminClientService($this->pdo);
+    $copy = [
+        'client_id' => $this->clientId . '_copy',
+        'name' => 'Client copy',
+        'display_name' => 'Client Copy',
+        'default_language' => 'en',
+        'is_confidential' => '1',
+        'is_active' => '1',
+        'redirect_uris' => $this->redirectUri,
+    ];
+
+    expect(fn () => $clients->save('create', null, ['client_id' => $this->clientId] + $copy, 1))
+        ->toThrow(DomainException::class, 'This Client ID is already in use.')
+        ->and(fn () => $clients->save('duplicate', $sourceId, $copy, 1))
+        ->toThrow(DomainException::class, 'Enter a client secret for this confidential client.')
+        ->and(fn () => $clients->save('duplicate', $sourceId, $copy + ['client_secret' => 'pest-secret-' . $this->marker], 1))
+        ->toThrow(DomainException::class, 'This client secret is already in use.');
+
+    $newSecret = 'pest-copy-secret-' . $this->marker;
+    $copyId = $clients->save('duplicate', $sourceId, $copy + ['client_secret' => $newSecret], 1);
+    $stored = $clients->find($copyId);
+
+    expect($copyId)->not->toBe($sourceId)
+        ->and($stored['request_signing_key'])->toBe(ClientRequestSigner::deriveKey($newSecret))
+        ->and(password_verify($newSecret, $stored['client_secret_hash']))->toBeTrue()
+        ->and(array_column($clients->redirects($copyId), 'redirect_uri'))->toBe([$this->redirectUri])
+        ->and(fn () => $clients->save('edit', $sourceId, ['client_id' => $this->clientId, 'client_secret' => $newSecret] + $copy, 1))
+        ->toThrow(DomainException::class, 'This client secret is already in use.');
+});
+
+
 it('validates an authorize request and redeems an authorization code exactly once', function (): void {
     $clientPk = liveDbCreateClient($this->pdo, $this->marker, $this->clientId, $this->redirectUri);
     $userId = liveDbCreateUser($this->pdo, $this->marker, $this->publicId, $this->email);
@@ -425,6 +458,12 @@ function liveDbCleanup(PDO $pdo, string $marker): void
 
     $stmt = $pdo->prepare('DELETE FROM auth_email_login_codes WHERE email = :email');
     $stmt->execute(['email' => $email]);
+
+    if ($clientIds !== []) {
+        $placeholders = implode(',', array_fill(0, count($clientIds), '?'));
+        $audit = $pdo->prepare("DELETE FROM auth_audit_log WHERE target_type = 'client' AND target_id IN ($placeholders)");
+        $audit->execute(array_map('strval', $clientIds));
+    }
 
     liveDbDeleteByIds($pdo, 'auth_client_redirect_uris', 'client_id', $clientIds);
     liveDbDeleteByIds($pdo, 'auth_identities', 'user_id', $userIds);

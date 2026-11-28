@@ -8,6 +8,9 @@ use PDO;
 
 class AdminAuthService
 {
+    private const IDLE_TIMEOUT = 15 * 60;
+    private const MAX_SESSION_AGE = 8 * 60 * 60;
+
     private Db $db;
     private TotpService $totp;
 
@@ -33,16 +36,21 @@ class AdminAuthService
             return false;
         }
 
-        session_regenerate_id(true);
-        $_SESSION['admin_user_id'] = (int) $admin['id'];
-        $_SESSION['admin_username'] = (string) $admin['username'];
-        $_SESSION['admin_authenticated_at'] = time();
+        if (!session_regenerate_id(true)) {
+            return false;
+        }
 
         $stmt = $this->db->pdo()->prepare('UPDATE auth_admin_users SET last_login_at = :last_login_at WHERE id = :id');
         $stmt->execute([
             'id' => (int) $admin['id'],
             'last_login_at' => date('Y-m-d H:i:s'),
         ]);
+
+        $now = time();
+        unset($_SESSION['admin_csrf'], $_SESSION['admin_client_csrf']);
+        $_SESSION['admin_user_id'] = (int) $admin['id'];
+        $_SESSION['admin_authenticated_at'] = $now;
+        $_SESSION['admin_last_seen_at'] = $now;
 
         return true;
     }
@@ -55,17 +63,41 @@ class AdminAuthService
             return null;
         }
 
+        $now = time();
+        $authenticatedAt = (int) ($_SESSION['admin_authenticated_at'] ?? 0);
+        $lastSeenAt = (int) ($_SESSION['admin_last_seen_at'] ?? $authenticatedAt);
+        if ($authenticatedAt <= 0 || $authenticatedAt > $now || $lastSeenAt > $now
+            || $now - $authenticatedAt >= self::MAX_SESSION_AGE || $now - $lastSeenAt >= self::IDLE_TIMEOUT) {
+            $this->logout();
+            return null;
+        }
+
         $stmt = $this->db->pdo()->prepare('SELECT id, username, last_login_at FROM auth_admin_users WHERE id = :id AND is_active = 1 LIMIT 1');
         $stmt->execute(['id' => $adminId]);
         $admin = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        return is_array($admin) ? $admin : null;
+        if (!is_array($admin)) {
+            $this->logout();
+            return null;
+        }
+
+        $_SESSION['admin_last_seen_at'] = $now;
+        return $admin;
     }
 
     public function logout(): void
     {
-        unset($_SESSION['admin_user_id'], $_SESSION['admin_username'], $_SESSION['admin_authenticated_at']);
-        session_regenerate_id(true);
+        unset(
+            $_SESSION['admin_user_id'],
+            $_SESSION['admin_username'],
+            $_SESSION['admin_authenticated_at'],
+            $_SESSION['admin_last_seen_at'],
+            $_SESSION['admin_csrf'],
+            $_SESSION['admin_client_csrf']
+        );
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_regenerate_id(true);
+        }
     }
 
     private function findActiveByUsername(string $username): ?array

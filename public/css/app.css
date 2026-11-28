@@ -1390,9 +1390,6 @@ pre {
 }
 
 .form-stack input,
-.form-inline input,
-.configuration-add-form input,
-.configuration-add-form select,
 .copy-field {
   width: 100%;
   border: 1px solid var(--border);
@@ -1427,20 +1424,6 @@ pre {
   font-family: Consolas, Monaco, monospace;
 }
 
-.form-inline {
-  display: grid;
-  grid-template-columns: max-content minmax(220px, 1fr) max-content;
-  gap: 10px;
-  align-items: end;
-  margin-top: 16px;
-}
-
-.form-inline label {
-  color: var(--text);
-  font-weight: 700;
-  padding-bottom: 12px;
-}
-
 .admin-heading {
   display: flex;
   align-items: flex-start;
@@ -1451,6 +1434,70 @@ pre {
 
 .admin-heading .button {
   min-width: 112px;
+}
+
+.admin-client-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.admin-client-form {
+  display: grid;
+  gap: 24px;
+}
+
+.admin-client-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.admin-client-fields > div {
+  display: grid;
+  gap: 6px;
+}
+
+.admin-client-fields label,
+.admin-client-toggle {
+  font-weight: 700;
+}
+
+.admin-client-toggle {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 24px;
+}
+
+.admin-client-fields input:not([type="checkbox"]),
+.admin-client-form textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  padding: 12px 14px;
+}
+
+.admin-client-form textarea {
+  display: block;
+  resize: vertical;
+  margin-bottom: 6px;
+}
+
+.admin-client-form small {
+  color: var(--muted);
+}
+
+@media (max-width: 620px) {
+  .admin-client-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .danger-button {
@@ -1543,36 +1590,6 @@ pre {
 .configuration-entry code {
   color: var(--muted);
   overflow-wrap: anywhere;
-}
-
-.configuration-entry .button {
-  width: auto;
-  padding: 8px 10px;
-  font-size: 13px;
-}
-
-.configuration-add-form {
-  display: grid;
-  grid-template-columns: minmax(190px, .45fr) minmax(320px, 1fr) auto;
-  gap: 14px;
-  align-items: end;
-  margin-top: 18px;
-}
-
-.configuration-add-form > div {
-  display: grid;
-  gap: 7px;
-}
-
-.configuration-add-form label {
-  color: var(--text);
-  font-size: 14px;
-  font-weight: 700;
-}
-
-.configuration-add-form .button {
-  width: auto;
-  white-space: nowrap;
 }
 
 .site-footer {
@@ -1863,22 +1880,6 @@ pre {
 
   .detail-grid {
     grid-template-columns: 1fr;
-  }
-
-  .form-inline {
-    grid-template-columns: 1fr;
-  }
-
-  .configuration-add-form {
-    grid-template-columns: 1fr;
-  }
-
-  .configuration-add-form .button {
-    width: 100%;
-  }
-
-  .form-inline label {
-    padding-bottom: 0;
   }
 
   dl {

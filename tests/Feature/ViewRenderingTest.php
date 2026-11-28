@@ -6,9 +6,11 @@ it('renders the admin login with a progressively enhanced OTP step', function ()
         'html_lang' => 'en',
         'active_nav' => 'admin',
         'invalid_login' => false,
+        'csrf' => 'test-login-token',
     ]);
 
     expect($html)->toContain('data-admin-login-form')
+        ->and($html)->toContain('name="csrf" value="test-login-token"')
         ->and($html)->toContain('autocomplete="username"')
         ->and($html)->toContain('autocomplete="current-password"')
         ->and($html)->toContain('autocomplete="one-time-code"')
@@ -221,7 +223,7 @@ it('renders account actions and shared interaction feedback hooks', function ():
     expect($html)->toContain('data-transition-to-standard')
         ->and($html)->toContain('method="post" action="/logout"')
         ->and($html)->toContain('Log out')
-        ->and($html)->toContain('/js/app.js?v=20261029-admin-login-steps-v2');
+        ->and($html)->toContain('/js/app.js?v=admin-csrf');
 });
 
 it('documents local product logout as the default and central logout as a special case', function (): void {
@@ -243,7 +245,7 @@ it('documents local product logout as the default and central logout as a specia
         ->and($html)->not->toContain('settings_json');
 });
 
-it('renders supported branding and settings as dynamic admin configuration entries', function (): void {
+it('renders client details with links to edit or duplicate', function (): void {
     $service = new App\Services\ClientConfigurationService();
     $client = [
         'id' => 7,
@@ -261,8 +263,6 @@ it('renders supported branding and settings as dynamic admin configuration entri
             'domain' => 'pulse.test',
             'is_active' => 1,
             'is_confidential' => 1,
-            'client_secret_hash' => 'hash',
-            'request_signing_key' => str_repeat('a', 64),
             'created_at' => '2026-07-01 12:00:00',
             'updated_at' => '2026-07-28 12:00:00',
             'default_language' => 'en',
@@ -270,24 +270,57 @@ it('renders supported branding and settings as dynamic admin configuration entri
             'enabled_providers' => 'email',
         ],
         'redirect_uris' => [],
+        'has_secret' => true,
+        'has_signing_key' => true,
         'configuration_groups' => $service->groups($client),
     ]);
 
     expect($html)->toContain('Icon URL')
         ->and($html)->toContain('/img/pulse.svg')
-        ->and($html)->toContain('Account deletion URL')
-        ->and($html)->toContain('Session revocation URL')
-        ->and($html)->toContain('User deletion URL')
         ->and($html)->not->toContain('Response types')
         ->and($html)->toContain('Signed Auth Requests')
         ->and($html)->toContain('Ready')
-        ->and($html)->toContain('data-configuration-select')
-        ->and($html)->toContain('Add entry')
-        ->and($html)->not->toContain('Raw Configuration')
-        ->and($html)->not->toContain('Images used to identify this client')
-        ->and($html)->not->toContain('Optional behavior and project destinations')
-        ->and($html)->not->toContain('All supported entries are configured');
+        ->and($html)->toContain('/admin/clients/7/edit')
+        ->and($html)->toContain('/admin/clients/7/duplicate')
+        ->and($html)->not->toContain('<form');
 });
+
+it('renders the duplicate editor with redirects and editable client configuration', function (): void {
+    $html = $this->renderView('admin_client_editor.html', [
+        'title' => 'Duplicate client',
+        'html_lang' => 'en',
+        'active_nav' => 'admin',
+        'editor_mode' => 'duplicate',
+        'source_name' => 'Local Pulse',
+        'back_url' => '/admin/clients/7',
+        'save_url' => '/admin/clients/7/duplicate',
+        'csrf' => 'form-token',
+        'form_error' => '',
+        'has_secret' => false,
+        'client_fields' => ['client_id' => ['label' => 'Client ID', 'limit' => 128, 'required' => true, 'value' => 'pulse']],
+        'login_fields' => [],
+        'is_active' => true,
+        'is_confidential' => true,
+        'redirect_text' => "https://pulse.test/callback?a=1&b=2\npulse://callback",
+        'configuration_groups' => (new App\Services\ClientConfigurationService())->formGroups([
+            'branding_json' => '{"icon":"/img/pulse.svg"}',
+            'settings_json' => '{"account_deletion_url":"https://pulse.test/delete","response_types":["code"]}',
+        ], null),
+    ]);
+
+    expect($html)->toContain('action="/admin/clients/7/duplicate"')
+        ->and($html)->toContain('name="client_id" value="pulse"')
+        ->and($html)->toContain('name="client_secret" type="password" autocomplete="new-password" aria-describedby="secret-help">')
+        ->and($html)->toContain('Enter a secret unique to this client.')
+        ->and($html)->toContain('https://pulse.test/callback?a=1&amp;b=2')
+        ->and($html)->toContain('pulse://callback')
+        ->and($html)->toContain('name="config[branding][icon]"')
+        ->and($html)->toContain('value="/img/pulse.svg"')
+        ->and($html)->toContain('value="https://pulse.test/delete"')
+        ->and($html)->not->toContain('response_types');
+});
+
+
 
 it('renders the signed client endpoint contract as the third documentation section', function (): void {
     $index = $this->renderView('docs.html', [
@@ -321,6 +354,7 @@ it('renders the connected user count in the admin clients table', function (): v
         'title' => 'Admin Clients',
         'html_lang' => 'en',
         'active_nav' => 'admin',
+        'csrf' => 'test-logout-token',
         'clients' => [[
             'id' => 7,
             'display_name' => 'Local Pulse',
@@ -334,6 +368,8 @@ it('renders the connected user count in the admin clients table', function (): v
 
     expect($html)->toContain('<th>Users</th>')
         ->and($html)->toContain('<td>3</td>')
+        ->and($html)->toContain('/admin/clients/new')
+        ->and($html)->toContain('name="csrf" value="test-logout-token"')
         ->and($html)->not->toContain('<th>Redirects</th>');
 });
 
@@ -388,4 +424,21 @@ it('uses the preserved login language for About and Privacy pages', function ():
         ->and($privacyHtml)->toContain('<h1>Datenschutz</h1>')
         ->and($privacyHtml)->toContain('Wir speichern so wenige Daten wie möglich')
         ->and($privacyHtml)->toContain('Deine Daten löschen');
+});
+
+it('suppresses debug output on admin pages and throughout an authenticated admin session', function (): void {
+    $f3 = $this->app();
+    $f3->set('APP_CONFIG.app.debug_footer', true);
+    $f3->set('active_nav', 'admin');
+    expect(App\Services\DebugFooterService::html($f3))->toBe('');
+
+    $f3->set('active_nav', 'home');
+    $_SESSION['admin_user_id'] = 7;
+    $_SESSION['admin_csrf'] = 'test-admin-token';
+    expect(App\Services\DebugFooterService::html($f3))->toBe('');
+
+    unset($_SESSION['admin_user_id']);
+    expect(App\Services\DebugFooterService::html($f3))
+        ->toContain('Debug footer')
+        ->not->toContain('test-admin-token');
 });

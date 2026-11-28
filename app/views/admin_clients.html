@@ -3,11 +3,14 @@
     <div class="admin-heading">
         <div>
             <h1>Clients</h1>
-            <p>Read-only maintenance view for registered auth clients.</p>
         </div>
-        <form method="post" action="/admin/logout">
-            <button class="button" type="submit">Sign Out</button>
-        </form>
+        <div class="admin-client-actions">
+            <a class="button primary" href="/admin/clients/new">New client</a>
+            <form method="post" action="/admin/logout">
+                <input type="hidden" name="csrf" value="{{ @csrf }}">
+                <button class="button" type="submit">Sign Out</button>
+            </form>
+        </div>
     </div>
 
     <div class="table-wrap">

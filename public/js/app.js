@@ -28,8 +28,9 @@
         var button = form.querySelector('[data-admin-login-submit]');
         var username = form.querySelector('input[name="username"]');
         var password = form.querySelector('input[name="password"]');
+        var csrf = form.querySelector('input[name="csrf"]');
 
-        if (!otpStep || !button || !username || !password) {
+        if (!otpStep || !button || !username || !password || !csrf) {
             return false;
         }
 
@@ -47,7 +48,7 @@
 
         otpForm.dataset.adminLoginStage = 'otp';
         button.textContent = button.dataset.submitLabel || 'Sign In';
-        otpForm.append(hiddenUsername, hiddenPassword, otpStep.label, otpStep.input, button);
+        otpForm.append(csrf, hiddenUsername, hiddenPassword, otpStep.label, otpStep.input, button);
         form.replaceWith(otpForm);
 
         window.setTimeout(function () {
@@ -173,27 +174,7 @@
         }, 220);
     });
 
-    function syncConfigurationInput(select) {
-        var form = select.closest('form');
-        var input = form ? form.querySelector('[data-configuration-value]') : null;
-        var option = select.options[select.selectedIndex];
-
-        if (!input || !option) {
-            return;
-        }
-
-        input.type = option.dataset.inputType || 'text';
-        input.placeholder = option.dataset.placeholder || '';
-    }
-
     Array.prototype.forEach.call(document.querySelectorAll('[data-admin-login-form]'), initializeAdminLogin);
-    Array.prototype.forEach.call(document.querySelectorAll('[data-configuration-select]'), syncConfigurationInput);
-
-    document.addEventListener('change', function (event) {
-        if (event.target.matches('[data-configuration-select]')) {
-            syncConfigurationInput(event.target);
-        }
-    });
 
     window.addEventListener('pageshow', function (event) {
         if (!event.persisted) {

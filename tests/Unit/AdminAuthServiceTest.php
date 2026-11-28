@@ -48,3 +48,36 @@ it('does not write sensitive data to output during failed admin login attempts',
     expect($result)->toBeFalse()
         ->and($output)->toBe('');
 });
+
+it('clears expired admin privileges and CSRF tokens while retaining the public flow', function (int $authenticatedAge, int $idleAge): void {
+    $db = new class extends Db {
+        public function __construct()
+        {
+        }
+
+        public function pdo(): PDO
+        {
+            throw new LogicException('Expired sessions must be rejected before looking up the admin.');
+        }
+    };
+
+    $previousSession = $_SESSION ?? [];
+    $now = time();
+    $_SESSION = [
+        'admin_user_id' => 7,
+        'admin_authenticated_at' => $now - $authenticatedAge,
+        'admin_last_seen_at' => $now - $idleAge,
+        'admin_csrf' => 'test-admin-token',
+        'pending_authorize' => ['client_id' => 'public-flow'],
+    ];
+
+    try {
+        expect((new AdminAuthService($db))->currentAdmin())->toBeNull()
+            ->and($_SESSION)->toBe(['pending_authorize' => ['client_id' => 'public-flow']]);
+    } finally {
+        $_SESSION = $previousSession;
+    }
+})->with([
+    'idle timeout' => [901, 901],
+    'absolute timeout' => [28801, 5],
+]);
