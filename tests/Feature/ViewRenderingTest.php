@@ -5,7 +5,7 @@ it('renders the admin login with a progressively enhanced OTP step', function ()
         'title' => 'Admin Login',
         'html_lang' => 'en',
         'active_nav' => 'admin',
-        'invalid_login' => false,
+        'login_error' => '',
         'csrf' => 'test-login-token',
     ]);
 
@@ -18,6 +18,21 @@ it('renders the admin login with a progressively enhanced OTP step', function ()
         ->and($html)->toContain('data-admin-login-otp')
         ->and($html)->toContain('data-continue-label="Continue"')
         ->and($html)->toContain('data-submit-label="Sign In"');
+});
+
+it('renders the sign-in error and the current CSRF token on the same login form', function (): void {
+    $html = $this->renderView('admin_login.html', [
+        'title' => 'Admin Login',
+        'html_lang' => 'en',
+        'active_nav' => 'admin',
+        'login_error' => 'This sign-in form is no longer valid. Try signing in again.',
+        'csrf' => 'fresh-token',
+    ]);
+
+    expect($html)->toContain('role="alert">This sign-in form is no longer valid.')
+        ->and($html)->toContain('action="/admin/login"')
+        ->and($html)->toContain('name="csrf" value="fresh-token"')
+        ->and($html)->toContain('autocomplete="one-time-code"');
 });
 
 it('renders enabled email login as a link and unavailable providers as disabled buttons', function (): void {
@@ -223,7 +238,7 @@ it('renders account actions and shared interaction feedback hooks', function ():
     expect($html)->toContain('data-transition-to-standard')
         ->and($html)->toContain('method="post" action="/logout"')
         ->and($html)->toContain('Log out')
-        ->and($html)->toContain('/js/app.js?v=admin-csrf');
+        ->and($html)->toContain('/js/app.js?v=admin-single-form');
 });
 
 it('documents local product logout as the default and central logout as a special case', function (): void {

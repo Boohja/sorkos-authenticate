@@ -1,8 +1,8 @@
 <include href="_layout_start.html" />
 <section class="panel">
     <h1>Admin Login</h1>
-    <check if="{{ @invalid_login }}">
-        <p class="notice error">Invalid data.</p>
+    <check if="{{ @login_error }}">
+        <p class="notice error" role="alert">{{ @login_error }}</p>
     </check>
     <form class="form-stack" method="post" action="/admin/login" data-admin-login-form>
         <input type="hidden" name="csrf" value="{{ @csrf }}">

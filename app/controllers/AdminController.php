@@ -21,27 +21,46 @@ class AdminController
             return;
         }
 
-        $this->renderLogin($f3, false);
+        $this->renderLogin($f3);
     }
 
     public function login(Base $f3): void
     {
         $this->protectResponse($f3);
-        if (!$this->verifyCsrf($f3)) {
+        if (!$this->hasValidLoginOriginOrCsrf($f3)) {
+            $f3->status(403);
+            $this->renderLogin($f3, 'This sign-in form is no longer valid. Try signing in again.');
             return;
         }
 
         $username = $f3->get('POST.username');
         $password = $f3->get('POST.password');
         $otp = $f3->get('POST.otp');
-        if (is_string($username) && is_string($password) && is_string($otp)
-            && preg_match('/^[0-9]{6}$/D', $otp)
-            && $this->auth($f3)->attempt($username, $password, $otp)) {
-            $f3->reroute('/admin/clients');
+        if (!is_string($username) || !is_string($password) || trim($username) === '' || $password === '') {
+            $f3->status(422);
+            $this->renderLogin($f3, 'The request is missing your username or password. Enter both and try again.');
             return;
         }
 
-        $this->renderLogin($f3, true);
+        if (!is_string($otp) || !preg_match('/^[0-9]{6}$/D', $otp)) {
+            $f3->status(422);
+            $this->renderLogin($f3, 'The one-time password is missing or invalid. Enter all six digits.');
+            return;
+        }
+
+        if (!$this->auth($f3)->attempt($username, $password, $otp)) {
+            $f3->status(401);
+            $this->renderLogin($f3, 'Sign-in failed. Check your username, password and one-time password.');
+            return;
+        }
+
+        if (!session_write_close()) {
+            $f3->status(503);
+            $this->renderLogin($f3, 'Your login was accepted, but the server could not save the admin session.');
+            return;
+        }
+
+        header('Location: /admin/clients?login=complete', true, 303);
     }
 
     public function logout(Base $f3): void
@@ -56,7 +75,7 @@ class AdminController
 
     public function clients(Base $f3): void
     {
-        $admin = $this->requireAdmin($f3);
+        $admin = $this->requireAdmin($f3, $f3->get('GET.login') === 'complete');
 
         if ($admin === null) {
             return;
@@ -184,23 +203,28 @@ class AdminController
         echo \Template::instance()->render('admin_client_editor.html');
     }
 
-    private function renderLogin(Base $f3, bool $invalid): void
+    private function renderLogin(Base $f3, string $error = ''): void
     {
         $f3->set('title', 'Admin Login');
         $f3->set('html_lang', 'en');
         $f3->set('active_nav', 'admin');
-        $f3->set('invalid_login', $invalid);
+        $f3->set('login_error', $error);
         $f3->set('csrf', $this->csrfToken());
         echo \Template::instance()->render('admin_login.html');
     }
 
-    private function requireAdmin(Base $f3): ?array
+    private function requireAdmin(Base $f3, bool $afterSignIn = false): ?array
     {
         $this->protectResponse($f3);
         $admin = $this->auth($f3)->currentAdmin();
 
         if ($admin === null) {
-            $f3->reroute('/admin/login');
+            if ($afterSignIn) {
+                $f3->status(403);
+                $this->renderLogin($f3, 'Your login was accepted, but this request did not have a valid admin session. Allow cookies for this site and try again.');
+            } else {
+                $f3->reroute('/admin/login');
+            }
             return null;
         }
 
@@ -212,11 +236,51 @@ class AdminController
         return $_SESSION['admin_csrf'] ??= bin2hex(random_bytes(32));
     }
 
-    private function verifyCsrf(Base $f3): bool
+    private function hasValidLoginOriginOrCsrf(Base $f3): bool
+    {
+        $site = $_SERVER['HTTP_SEC_FETCH_SITE'] ?? null;
+        if ($site === 'cross-site' || $site === 'same-site') {
+            return false;
+        }
+
+        if ($this->hasValidCsrf($f3)) {
+            return true;
+        }
+
+        // Password managers can submit credentials without preserving hidden fields.
+        // Only login may use browser-verified same-origin requests in place of a token.
+        $origin = $_SERVER['HTTP_ORIGIN'] ?? null;
+        if ($origin === null || $origin === 'null') {
+            return $site === 'same-origin';
+        }
+
+        $configured = parse_url((string) $f3->get('APP_CONFIG.app.base_url'));
+        $scheme = strtolower((string) ($configured['scheme'] ?? ''));
+        $host = strtolower((string) ($configured['host'] ?? ''));
+        if (!in_array($scheme, ['https', 'http'], true) || $host === '') {
+            return false;
+        }
+
+        $port = $configured['port'] ?? null;
+        $defaultPort = $scheme === 'https' ? 443 : 80;
+        $expected = $scheme . '://' . $host;
+        if ($port !== null && $port !== $defaultPort) {
+            $expected .= ':' . $port;
+        }
+
+        return $origin === $expected;
+    }
+
+    private function hasValidCsrf(Base $f3): bool
     {
         $expected = $_SESSION['admin_csrf'] ?? null;
         $submitted = $f3->get('POST.csrf');
-        if (!is_string($expected) || !is_string($submitted) || !hash_equals($expected, $submitted)) {
+        return is_string($expected) && is_string($submitted) && hash_equals($expected, $submitted);
+    }
+
+    private function verifyCsrf(Base $f3): bool
+    {
+        if (!$this->hasValidCsrf($f3)) {
             $f3->error(403, 'Your request could not be verified. Reload the admin page and try again.');
             return false;
         }

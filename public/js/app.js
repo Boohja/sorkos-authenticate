@@ -2,60 +2,39 @@
     'use strict';
 
     var pendingForms = new WeakSet();
-    var adminLoginOtpSteps = new WeakMap();
 
     function initializeAdminLogin(form) {
         var otp = form.querySelector('input[data-admin-login-otp]');
         var otpLabel = form.querySelector('label[data-admin-login-otp]');
+        var username = form.querySelector('input[name="username"]');
+        var password = form.querySelector('input[name="password"]');
         var button = form.querySelector('[data-admin-login-submit]');
 
-        if (!otp || !otpLabel || !button) {
+        if (!otp || !otpLabel || !username || !password || !button) {
             return;
         }
 
-        adminLoginOtpSteps.set(form, {
-            input: otp,
-            label: otpLabel
-        });
+        // Password managers should see only the fields for the current step.
         otp.remove();
         otpLabel.remove();
-        form.dataset.adminLoginStage = 'credentials';
-        button.textContent = button.dataset.continueLabel || 'Continue';
-    }
+        button.textContent = button.dataset.continueLabel;
 
-    function showAdminLoginOtp(form) {
-        var otpStep = adminLoginOtpSteps.get(form);
-        var button = form.querySelector('[data-admin-login-submit]');
-        var username = form.querySelector('input[name="username"]');
-        var password = form.querySelector('input[name="password"]');
-        var csrf = form.querySelector('input[name="csrf"]');
+        form.addEventListener('submit', function revealOtp(event) {
+            event.preventDefault();
+            form.removeEventListener('submit', revealOtp);
 
-        if (!otpStep || !button || !username || !password || !csrf) {
-            return false;
-        }
+            form.querySelectorAll('label[data-admin-login-credentials]').forEach(function (label) {
+                label.remove();
+            });
+            username.type = 'hidden';
+            password.type = 'hidden';
+            password.removeAttribute('autocomplete');
 
-        var otpForm = form.cloneNode(false);
-        var hiddenUsername = document.createElement('input');
-        var hiddenPassword = document.createElement('input');
-
-        hiddenUsername.type = 'hidden';
-        hiddenUsername.name = username.name;
-        hiddenUsername.value = username.value;
-
-        hiddenPassword.type = 'hidden';
-        hiddenPassword.name = password.name;
-        hiddenPassword.value = password.value;
-
-        otpForm.dataset.adminLoginStage = 'otp';
-        button.textContent = button.dataset.submitLabel || 'Sign In';
-        otpForm.append(csrf, hiddenUsername, hiddenPassword, otpStep.label, otpStep.input, button);
-        form.replaceWith(otpForm);
-
-        window.setTimeout(function () {
-            otpStep.input.focus();
-        }, 0);
-
-        return true;
+            // Keep the original form and its CSRF input for the only POST.
+            button.before(otpLabel, otp);
+            button.textContent = button.dataset.submitLabel;
+            otp.focus();
+        });
     }
 
     function beginPending(form, submitter) {
@@ -135,13 +114,7 @@
     document.addEventListener('submit', function (event) {
         var form = event.target;
 
-        if (!(form instanceof HTMLFormElement)) {
-            return;
-        }
-
-        if (form.matches('[data-admin-login-form]') && form.dataset.adminLoginStage === 'credentials') {
-            event.preventDefault();
-            showAdminLoginOtp(form);
+        if (!(form instanceof HTMLFormElement) || event.defaultPrevented) {
             return;
         }
 
@@ -174,7 +147,7 @@
         }, 220);
     });
 
-    Array.prototype.forEach.call(document.querySelectorAll('[data-admin-login-form]'), initializeAdminLogin);
+    document.querySelectorAll('[data-admin-login-form]').forEach(initializeAdminLogin);
 
     window.addEventListener('pageshow', function (event) {
         if (!event.persisted) {

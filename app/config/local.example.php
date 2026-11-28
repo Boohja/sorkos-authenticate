@@ -8,6 +8,7 @@ return [
         'debug' => false,
         'debug_footer' => false,
         'base_url' => 'https://auth.sorkos.net',
+        'https_proxy_ips' => [], // Exact addresses of TLS proxies that overwrite X-Forwarded-Proto.
         'auth_secret' => 'replace-with-a-long-random-secret',
         'session_ttl_days' => 30, // Use -1 to disable server-side session expiry.
     ],

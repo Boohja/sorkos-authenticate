@@ -17,7 +17,8 @@ Every config entry added to `app/config/config.php` or `app/config/local.example
 | `debug` | Enables verbose debug output when true. Keep false in production. |
 | `debug_footer` | Shows request, PHP session, pending authorize, email challenge, and auth-session lookup details in the page footer when true. Intended for local flow debugging only. |
 | `timezone` | PHP timezone used for generated timestamps. |
-| `base_url` | Public base URL used as a fallback when request headers do not provide the current origin. |
+| `base_url` | Public base URL. When it uses HTTPS, HTTP requests for the admin area are redirected to its HTTPS login. Production admin sign-in requires HTTPS. |
+| `https_proxy_ips` | Exact addresses of trusted proxy peers when TLS terminates before PHP. Only list proxies that overwrite `X-Forwarded-Proto` on every request. Leave empty when PHP receives the HTTPS state directly. |
 | `auth_secret` | App-wide cryptographic secret used for HMAC hashing of email login codes. Use a long random value in production. |
 | `session_ttl_days` | Lifetime of a central Sorkos Auth session in days. Defaults to `30`. Set to `-1` to disable server-side expiry. The persistent browser cookie still remains subject to browser cookie limits and user deletion. |
 
