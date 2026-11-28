@@ -7,8 +7,11 @@
     <link rel="icon" href="/favicon.ico" sizes="any">
     <link rel="icon" type="image/png" href="/favicon.png" sizes="32x32">
     <link rel="apple-touch-icon" href="/faviconL.png">
-    <link rel="stylesheet" href="/css/app.css?v=admin-client-editor">
+    <link rel="stylesheet" href="/css/app.css?v=passkeys">
     <script src="/js/app.js?v=admin-single-form" defer></script>
+    <check if="{{ !empty(@passkey_endpoint) || !empty(@account_passkeys_manage) }}">
+        <script src="/js/passkeys.js?v=2" defer></script>
+    </check>
 </head>
 <body class="{{ @layout_variant=='split' ? 'split-layout' : '' }}">
 <check if="{{ @layout_variant=='split' }}">

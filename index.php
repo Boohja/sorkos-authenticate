@@ -27,11 +27,10 @@ spl_autoload_register(static function (string $class): void {
 
 $requestPath = rawurldecode((string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH));
 
+$config ??= require __DIR__ . '/app/config/config.php';
 $isAdminRequest = preg_match('~^/+(?:public/+)?(?:index\.php/+)?admin(?:/|$)~i', $requestPath) === 1;
 
 if ($isAdminRequest) {
-    $config = require __DIR__ . '/app/config/config.php';
-
     $baseUrl = (string) ($config['app']['base_url'] ?? '');
     $baseUsesHttps = parse_url($baseUrl, PHP_URL_SCHEME) === 'https';
     $production = ($config['app']['env'] ?? '') === 'production';
@@ -83,11 +82,19 @@ if ($isAdminRequest) {
         }
     }
 } elseif (session_status() !== PHP_SESSION_ACTIVE) {
-    session_start();
+    $secureCookie = parse_url((string) ($config['app']['base_url'] ?? ''), PHP_URL_SCHEME) === 'https'
+        || !in_array(strtolower((string) ($_SERVER['HTTPS'] ?? '')), ['', 'off', '0'], true);
+    session_start([
+        'use_strict_mode' => 1,
+        'use_only_cookies' => 1,
+        'use_trans_sid' => 0,
+        'cookie_secure' => $secureCookie,
+        'cookie_httponly' => true,
+        'cookie_samesite' => 'Lax',
+    ]);
 }
 
 $f3 = Base::instance();
-$config ??= require __DIR__ . '/app/config/config.php';
 
 $f3->set('TEMP', __DIR__ . '/tmp/');
 $f3->set('AUTOLOAD', __DIR__ . '/app/controllers/|' . __DIR__ . '/app/models/|' . __DIR__ . '/app/services/');

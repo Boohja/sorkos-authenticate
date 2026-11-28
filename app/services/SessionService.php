@@ -13,6 +13,7 @@ class SessionService
     private const DEFAULT_SESSION_TTL_DAYS = 30;
     private const UNLIMITED_COOKIE_TTL_DAYS = 3650;
     private const PENDING_AUTHORIZE_TTL_SECONDS = 900;
+    private const RECENT_AUTHENTICATION_TTL_SECONDS = 600;
 
     private Db $db;
     private int $sessionTtlDays;
@@ -121,6 +122,30 @@ class SessionService
             'samesite' => 'Lax',
         ]);
         $_COOKIE[self::AUTH_COOKIE] = $token;
+        $this->markRecentAuthentication();
+    }
+
+    public function markRecentAuthentication(): void
+    {
+        $_SESSION['recent_authentication'] = [
+            'session_hash' => $this->currentTokenHash(),
+            'authenticated_at' => time(),
+        ];
+    }
+
+    public function recentAuthenticationBinding(): string
+    {
+        return $this->currentTokenHash() . ':' . (string) ($_SESSION['recent_authentication']['authenticated_at'] ?? '');
+    }
+
+    public function hasRecentAuthentication(): bool
+    {
+        $proof = $_SESSION['recent_authentication'] ?? [];
+        $hash = $this->currentTokenHash();
+
+        return $hash !== ''
+            && hash_equals($hash, (string) ($proof['session_hash'] ?? ''))
+            && (int) ($proof['authenticated_at'] ?? 0) + self::RECENT_AUTHENTICATION_TTL_SECONDS >= time();
     }
 
     public function recordClientUsage(int $userId, int $clientId, ?string $usedAt = null): ?array
@@ -385,7 +410,7 @@ class SessionService
             'httponly' => true,
             'samesite' => 'Lax',
         ]);
-        unset($_COOKIE[self::AUTH_COOKIE]);
+        unset($_COOKIE[self::AUTH_COOKIE], $_SESSION['recent_authentication']);
 
         return $revoked;
     }

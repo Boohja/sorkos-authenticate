@@ -29,7 +29,17 @@ class EmailAuthService
         return strtolower(trim($email));
     }
 
-    public function createCode(string $email, int $clientId): array
+    public function hasActiveEmailIdentity(string $email): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT 1 FROM auth_identities i INNER JOIN auth_users u ON u.id = i.user_id
+             WHERE i.provider = :provider AND i.provider_user_id = :email AND u.disabled_at IS NULL'
+        );
+        $stmt->execute(['provider' => self::PROVIDER, 'email' => $email]);
+        return (bool) $stmt->fetchColumn();
+    }
+
+    public function createCode(string $email, ?int $clientId): array
     {
         $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
         $selector = bin2hex(random_bytes(16));
@@ -61,7 +71,7 @@ class EmailAuthService
         ];
     }
 
-    public function codeRequestStatus(string $email, int $clientId): array
+    public function codeRequestStatus(string $email, ?int $clientId): array
     {
         $recentCutoff = date('Y-m-d H:i:s', time() - self::RESEND_COOLDOWN_SECONDS);
         $hourCutoff = date('Y-m-d H:i:s', time() - 3600);
@@ -69,7 +79,7 @@ class EmailAuthService
         $recentStmt = $this->db->pdo()->prepare(
             'SELECT created_at FROM auth_email_login_codes
              WHERE email = :email
-             AND client_id = :client_id
+             AND client_id <=> :client_id
              AND created_at > :recent_cutoff
              ORDER BY created_at DESC
              LIMIT 1'
@@ -92,7 +102,7 @@ class EmailAuthService
         }
 
         $emailCount = $this->countCodesSince(
-            'email = :email AND client_id = :client_id',
+            'email = :email AND client_id <=> :client_id',
             [
                 'email' => $email,
                 'client_id' => $clientId,
@@ -109,7 +119,7 @@ class EmailAuthService
         }
 
         $clientCount = $this->countCodesSince(
-            'client_id = :client_id',
+            'client_id <=> :client_id',
             [
                 'client_id' => $clientId,
                 'created_after' => $hourCutoff,
@@ -210,7 +220,7 @@ class EmailAuthService
         }
     }
 
-    public function createOrUpdateUser(string $email, string $language): array
+    public function createOrUpdateUser(string $email, string $language, bool $allowCreate = true): ?array
     {
         $pdo = $this->db->pdo();
         $pdo->beginTransaction();
@@ -235,6 +245,11 @@ class EmailAuthService
                 $this->updateUserLogin((int) $user['id'], $email, $language, $now);
                 $pdo->commit();
                 return $this->findUser((int) $user['id']);
+            }
+
+            if (!$allowCreate) {
+                $pdo->rollBack();
+                return null;
             }
 
             $publicId = $this->createPublicId();
@@ -321,13 +336,13 @@ class EmailAuthService
         return $publicId;
     }
 
-    private function expireActiveCodesForEmailClient(string $email, int $clientId, string $now): void
+    private function expireActiveCodesForEmailClient(string $email, ?int $clientId, string $now): void
     {
         $stmt = $this->db->pdo()->prepare(
             'UPDATE auth_email_login_codes
              SET consumed_at = :consumed_at
              WHERE email = :email
-             AND client_id = :client_id
+             AND client_id <=> :client_id
              AND consumed_at IS NULL
              AND expires_at > :expires_after'
         );

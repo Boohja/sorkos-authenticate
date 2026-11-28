@@ -3,7 +3,8 @@
     <h1>{{ @email.title }}</h1>
     <p>{{ @email.prompt }}</p>
 
-    <form class="form-stack auth-form" method="post" action="/oauth/email" novalidate>
+    <form class="form-stack auth-form" method="post" action="{{ @email_action ?? '/oauth/email' }}" novalidate>
+        <check if="{{ !empty(@email_csrf) }}"><input type="hidden" name="csrf" value="{{ @email_csrf }}"></check>
         <label for="email">{{ @email.label }}</label>
         <input id="email" name="email" type="email" inputmode="email" autocomplete="email" value="{{ @email_value }}" required>
         <check if="{{ @email_error_key }}">

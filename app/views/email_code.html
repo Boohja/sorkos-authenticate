@@ -7,7 +7,8 @@
         <p class="notice error">{{ @email.mail_failed }}</p>
     </check>
 
-    <form class="form-stack auth-form" method="post" action="/oauth/email/verify" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" data-code-form>
+    <form class="form-stack auth-form" method="post" action="{{ @email_verify_action ?? '/oauth/email/verify' }}" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" data-code-form>
+        <check if="{{ !empty(@email_csrf) }}"><input type="hidden" name="csrf" value="{{ @email_csrf }}"></check>
         <label for="code-1">{{ @email.code_label }}</label>
         <div class="code-inputs" data-code-inputs>
             <input id="code-1" name="email_code_digit[]" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="1" value="{{ substr(@prefill_code, 0, 1) }}" aria-label="{{ @email.code_digit }} 1" data-lpignore="true" data-1p-ignore="true" data-bwignore="true">
@@ -18,7 +19,7 @@
             <input id="code-6" name="email_code_digit[]" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="1" value="{{ substr(@prefill_code, 5, 1) }}" aria-label="{{ @email.code_digit }} 6" data-lpignore="true" data-1p-ignore="true" data-bwignore="true">
         </div>
         <input type="hidden" name="email_code_full" value="{{ @prefill_code }}" autocomplete="off" data-code-full>
-        <check if="{{ @email_flow.flow }}">
+        <check if="{{ !empty(@email_flow.flow) }}">
             <input type="hidden" name="flow" value="{{ @email_flow.flow }}">
             <input type="hidden" name="sig" value="{{ @email_flow.sig }}">
         </check>

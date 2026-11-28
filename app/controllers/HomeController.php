@@ -9,6 +9,7 @@ use App\Services\ClientService;
 use App\Services\ClientRequestSigner;
 use App\Services\Db;
 use App\Services\I18n;
+use App\Services\PasskeyService;
 use App\Services\SessionService;
 use Base;
 use PDO;
@@ -71,6 +72,7 @@ class HomeController
 
     public function account(Base $f3): void
     {
+        header('Cache-Control: no-store');
         $db = $f3->get('DB');
         $user = $this->currentUser($db, (array) $f3->get('APP_CONFIG'));
         $returnTo = $this->loginReturnUrl($f3);
@@ -89,6 +91,7 @@ class HomeController
         $f3->set('account_user_initial', $this->initial($this->userLabel($user)));
         $f3->set('account_avatar_url', $this->safeImageUrl((string) ($user['avatar_url'] ?? '')));
         $f3->set('account_identities', $identities);
+        $this->setAccountPasskeys($f3, $i18n, $db, $user);
         $f3->set('account_provider_label', $this->providerSummary($identities));
         $f3->set('account_show_identity_details', $this->shouldShowIdentityDetails($identities, $user));
         $f3->set('account_can_edit_display_name', $this->hasProvider($identities, 'email'));
@@ -100,6 +103,34 @@ class HomeController
         $f3->set('account_display_name_action', $this->accountUrl($returnTo, true));
 
         echo \Template::instance()->render('account.html');
+    }
+
+    private function setAccountPasskeys(Base $f3, I18n $i18n, Db $db, ?array $user): void
+    {
+        $config = (array) $f3->get('APP_CONFIG');
+        if ($user === null || !PasskeyService::available($db, $config)) {
+            return;
+        }
+
+        $session = new SessionService($db, $config);
+        $passkeys = new PasskeyService($db, PasskeyService::origin($config));
+        $rows = $passkeys->rows((int) $user['id']);
+        foreach ($rows as &$row) {
+            $row['created_label'] = $this->dateTimeLabel((string) $row['created_at'], $i18n->language());
+            $row['used_label'] = $row['last_used_at'] === null
+                ? '' : $this->dateTimeLabel((string) $row['last_used_at'], $i18n->language());
+        }
+        unset($row);
+        $notice = match ($f3->get('GET.passkey')) {
+            'added' => $i18n->t('passkey.added'),
+            'deleted' => $i18n->t('passkey.deleted'),
+            default => '',
+        };
+
+        $f3->set('account_passkeys_available', true);
+        $f3->set('account_passkeys_manage', $session->hasRecentAuthentication());
+        $f3->set('account_passkeys', $rows);
+        $f3->set('account_passkey_notice', $notice);
     }
 
     public function clientDetail(Base $f3, array $params): void

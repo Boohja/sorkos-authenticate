@@ -8,8 +8,12 @@ use App\Services\AuthorizationCodeService;
 use App\Services\ClientService;
 use App\Services\EmailAuthService;
 use App\Services\I18n;
+use App\Services\PasskeyService;
 use App\Services\SessionService;
 use Base;
+use InvalidArgumentException;
+use lbuchs\WebAuthn\WebAuthnException;
+use PDOException;
 
 class AuthController
 {
@@ -98,9 +102,78 @@ class AuthController
         $this->renderLogin($f3, $i18n, $client);
     }
 
-    public function emailForm(Base $f3): void
+
+    public function login(Base $f3): void
     {
-        $context = $this->authorizeContext($f3);
+        header('Cache-Control: no-store');
+        $current = $this->sessions($f3)->currentUser();
+        $confirm = $current !== null && $f3->get('GET.confirm') === '1';
+        if ($current !== null && !$confirm) {
+            $f3->reroute('/account');
+            return;
+        }
+
+        $i18n = I18n::fromRequest($f3);
+        $providers = $this->providerChoices($i18n, ['email']);
+        $providers[0]['href'] = '/login/email';
+        $f3->set('direct_login', true);
+        $this->render($f3, 'login.html', [
+            'title' => $i18n->t($confirm ? 'login.confirm_title' : 'login.direct_title'),
+            'html_lang' => $i18n->language(),
+            'layout_variant' => 'split',
+            'hide_split_header' => false,
+            'active_nav' => '',
+            'confirm_login' => $confirm,
+            'client_icon' => '',
+            'providers' => $providers,
+            'passkey_endpoint' => PasskeyService::available($f3->get('DB'), $f3->get('APP_CONFIG')) ? '/login/passkey' : '',
+        ]);
+    }
+
+    private function emailContext(Base $f3, bool $direct): ?array
+    {
+        if (!$direct) {
+            return $this->authorizeContext($f3);
+        }
+
+        header('Cache-Control: no-store');
+        $i18n = I18n::fromRequest($f3);
+        $_SESSION['direct_login_csrf'] ??= bin2hex(random_bytes(32));
+        if ($f3->get('VERB') === 'POST') {
+            $token = $f3->get('POST.csrf');
+            if (!is_string($token) || !hash_equals($_SESSION['direct_login_csrf'], $token)) {
+                $this->renderError($f3, $i18n, 'login.form_expired');
+                return null;
+            }
+        }
+        $f3->set('direct_login', true);
+        $f3->set('email_action', '/login/email');
+        $f3->set('email_verify_action', '/login/email/verify');
+        $f3->set('email_csrf', $_SESSION['direct_login_csrf']);
+
+        return [$i18n, ['display_name' => 'Sorkos'], ['client_pk' => null]];
+    }
+
+    private function emailChallengeKey(bool $direct): string
+    {
+        return $direct ? 'direct_email_login' : 'email_login_challenge';
+    }
+
+    private function completeDirectLogin(SessionService $session, array $user, ?array $current): void
+    {
+        if ($current !== null && (int) $current['id'] === (int) $user['id']) {
+            $session->markRecentAuthentication();
+            return;
+        }
+
+        session_regenerate_id(true);
+        unset($_SESSION['direct_login_csrf']);
+        $session->createSession($user);
+    }
+
+    public function emailForm(Base $f3, bool $direct = false): void
+    {
+        $context = $this->emailContext($f3, $direct);
 
         if ($context === null) {
             return;
@@ -113,19 +186,19 @@ class AuthController
             'html_lang' => $i18n->language(),
             'active_nav' => '',
             'layout_variant' => 'split',
-            'hide_split_header' => true,
+            'hide_split_header' => !$direct,
             'client_icon' => '',
             'client' => $client,
             'client_icon' => $this->clientBranding($client)['icon'],
-            'email_value' => '',
+            'email_value' => $direct ? (string) ($this->sessions($f3)->currentUser()['email'] ?? '') : '',
             'email_error_key' => '',
-            'back_url' => $this->authorizeBackUrl($f3),
+            'back_url' => ($direct ? '/login?confirm=1' : $this->authorizeBackUrl($f3)),
         ]);
     }
 
-    public function sendEmailCode(Base $f3): void
+    public function sendEmailCode(Base $f3, bool $direct = false): void
     {
-        $context = $this->authorizeContext($f3);
+        $context = $this->emailContext($f3, $direct);
 
         if ($context === null) {
             return;
@@ -135,23 +208,25 @@ class AuthController
         $emailService = new EmailAuthService($f3->get('DB'), $f3->get('APP_CONFIG'));
         $email = $emailService->normalizeEmail((string) $f3->get('POST.email'));
 
-        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        $current = $direct ? $this->sessions($f3)->currentUser() : null;
+        $confirmAddress = $current === null || $email === $emailService->normalizeEmail((string) $current['email']);
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || !$confirmAddress) {
             $this->render($f3, 'email_login.html', [
                 'title' => $client['display_name'] . ' Login with Sorkos',
                 'html_lang' => $i18n->language(),
                 'active_nav' => '',
                 'layout_variant' => 'split',
-                'hide_split_header' => true,
+                'hide_split_header' => !$direct,
                 'client' => $client,
                 'client_icon' => $this->clientBranding($client)['icon'],
                 'email_value' => $email,
-                'email_error_key' => 'email.invalid',
-                'back_url' => $this->authorizeBackUrl($f3),
+                'email_error_key' => $confirmAddress ? 'email.invalid' : 'email.confirm_address',
+                'back_url' => ($direct ? '/login?confirm=1' : $this->authorizeBackUrl($f3)),
             ]);
             return;
         }
 
-        $requestStatus = $emailService->codeRequestStatus($email, (int) $pending['client_pk']);
+        $requestStatus = $emailService->codeRequestStatus($email, ($direct ? null : (int) $pending['client_pk']));
 
         if (!$requestStatus['ok']) {
             $this->render($f3, 'email_login.html', [
@@ -159,53 +234,61 @@ class AuthController
                 'html_lang' => $i18n->language(),
                 'active_nav' => '',
                 'layout_variant' => 'split',
-                'hide_split_header' => true,
+                'hide_split_header' => !$direct,
                 'client' => $client,
                 'client_icon' => $this->clientBranding($client)['icon'],
                 'email_value' => $email,
                 'email_error_key' => (string) $requestStatus['error'],
-                'back_url' => $this->authorizeBackUrl($f3),
+                'back_url' => ($direct ? '/login?confirm=1' : $this->authorizeBackUrl($f3)),
             ]);
             return;
         }
 
-        $pending['created_at'] = time();
-        $this->sessions($f3)->storePendingAuthorizeRequest($pending);
-
-        $challenge = $emailService->createCode($email, (int) $pending['client_pk']);
-        $_SESSION['email_login_challenge'] = [
+        if (!$direct) {
+            $pending['created_at'] = time();
+            $this->sessions($f3)->storePendingAuthorizeRequest($pending);
+        }
+        $clientPk = $direct ? null : (int) $pending['client_pk'];
+        $challenge = $emailService->createCode($email, $clientPk);
+        $challengeData = [
             'id' => $challenge['id'],
             'selector' => $challenge['selector'],
             'email' => $email,
-            'client_pk' => (int) $pending['client_pk'],
+            'client_pk' => $clientPk,
         ];
-
-        $verifyUrl = $this->emailVerifyUrl($f3, $pending, [
-            'id' => $challenge['id'],
-            'selector' => $challenge['selector'],
-            'email' => $email,
-            'client_pk' => (int) $pending['client_pk'],
-        ]);
-        $mailSent = $emailService->sendCode($email, $challenge['code'], $verifyUrl, $i18n);
-        $_SESSION['email_login_mail_sent'] = $mailSent;
-
-        $f3->reroute('/oauth/email/verify');
+        $path = $direct ? '/login/email/verify' : '/oauth/email/verify';
+        $verifyUrl = $direct
+            ? rtrim((string) $f3->get('APP_CONFIG.app.base_url'), '/') . $path
+            : $this->emailVerifyUrl($f3, $pending, $challengeData);
+        // Match the confirmation screen for unknown addresses without sending them a code.
+        $mailSent = ($direct && !$emailService->hasActiveEmailIdentity($email))
+            || $emailService->sendCode($email, $challenge['code'], $verifyUrl, $i18n);
+        if ($direct) {
+            $challengeData['expected_user_id'] = $current === null ? null : (int) $current['id'];
+            $challengeData['mail_sent'] = $mailSent;
+        } else {
+            $_SESSION['email_login_mail_sent'] = $mailSent;
+        }
+        $_SESSION[$this->emailChallengeKey($direct)] = $challengeData;
+        $f3->reroute($path);
     }
 
-    public function emailCodeForm(Base $f3): void
+    public function emailCodeForm(Base $f3, bool $direct = false): void
     {
-        $this->restoreEmailFlowFromRequest($f3);
-        $context = $this->authorizeContext($f3);
+        if (!$direct) {
+            $this->restoreEmailFlowFromRequest($f3);
+        }
+        $context = $this->emailContext($f3, $direct);
 
         if ($context === null) {
             return;
         }
 
-        [$i18n, $client] = $context;
-        $challenge = $_SESSION['email_login_challenge'] ?? null;
+        [$i18n, $client, $pending] = $context;
+        $challenge = $_SESSION[$this->emailChallengeKey($direct)] ?? null;
 
-        if (!is_array($challenge)) {
-            $f3->reroute('/oauth/email');
+        if (!is_array($challenge) || ($challenge['client_pk'] ?? null) !== ($direct ? null : (int) $pending['client_pk'])) {
+            $f3->reroute($direct ? '/login/email' : '/oauth/email');
             return;
         }
 
@@ -214,32 +297,43 @@ class AuthController
             'html_lang' => $i18n->language(),
             'active_nav' => '',
             'layout_variant' => 'split',
-            'hide_split_header' => true,
+            'hide_split_header' => !$direct,
             'client' => $client,
             'client_icon' => $this->clientBranding($client)['icon'],
             'code_sent_email' => (string) $challenge['email'],
             'code_error_key' => '',
-            'prefill_code' => $this->sanitizeCode((string) ($f3->get('GET.code') ?? '')),
-            'mail_sent' => (bool) ($_SESSION['email_login_mail_sent'] ?? true),
-            'email_flow' => $this->emailFlowParams($f3),
-            'back_url' => '/oauth/email',
+            'prefill_code' => $direct ? '' : $this->sanitizeCode((string) ($f3->get('GET.code') ?? '')),
+            'mail_sent' => (bool) ($direct ? $challenge['mail_sent'] : ($_SESSION['email_login_mail_sent'] ?? true)),
+            'email_flow' => $direct ? [] : $this->emailFlowParams($f3),
+            'back_url' => $direct ? '/login/email' : '/oauth/email',
         ]);
     }
 
-    public function verifyEmailCode(Base $f3): void
+    public function verifyEmailCode(Base $f3, bool $direct = false): void
     {
-        $this->restoreEmailFlowFromRequest($f3);
-        $context = $this->authorizeContext($f3);
+        if (!$direct) {
+            $this->restoreEmailFlowFromRequest($f3);
+        }
+        $context = $this->emailContext($f3, $direct);
 
         if ($context === null) {
             return;
         }
 
         [$i18n, $client, $pending] = $context;
-        $challenge = $_SESSION['email_login_challenge'] ?? null;
+        $challenge = $_SESSION[$this->emailChallengeKey($direct)] ?? null;
 
-        if (!is_array($challenge)) {
-            $f3->reroute('/oauth/email');
+        if (!is_array($challenge) || ($challenge['client_pk'] ?? null) !== ($direct ? null : (int) $pending['client_pk'])) {
+            $f3->reroute($direct ? '/login/email' : '/oauth/email');
+            return;
+        }
+
+        $session = $this->sessions($f3);
+        $current = $direct ? $session->currentUser() : null;
+        $expected = $challenge['expected_user_id'] ?? null;
+        if ($direct && $expected !== ($current === null ? null : (int) $current['id'])) {
+            unset($_SESSION[$this->emailChallengeKey(true)]);
+            $f3->reroute('/login');
             return;
         }
 
@@ -253,31 +347,169 @@ class AuthController
                 'html_lang' => $i18n->language(),
                 'active_nav' => '',
                 'layout_variant' => 'split',
-                'hide_split_header' => true,
+                'hide_split_header' => !$direct,
                 'client' => $client,
                 'client_icon' => $this->clientBranding($client)['icon'],
                 'code_sent_email' => (string) $challenge['email'],
                 'code_error_key' => 'email.code_invalid',
                 'prefill_code' => '',
                 'mail_sent' => true,
-                'email_flow' => $this->emailFlowParams($f3),
-                'back_url' => '/oauth/email',
+                'email_flow' => $direct ? [] : $this->emailFlowParams($f3),
+                'back_url' => $direct ? '/login/email' : '/oauth/email',
             ]);
             return;
         }
 
-        unset($_SESSION['email_login_challenge']);
-        unset($_SESSION['email_login_mail_sent']);
+        unset($_SESSION[$this->emailChallengeKey($direct)]);
+        if (!$direct) {
+            unset($_SESSION['email_login_mail_sent']);
+        }
 
-        $user = $emailService->createOrUpdateUser((string) $verified['email'], $i18n->language());
-        $session = $this->sessions($f3);
+        $user = $emailService->createOrUpdateUser((string) $verified['email'], $i18n->language(), !$direct);
+        if ($user === null || $user['disabled_at'] !== null || ($expected !== null && (int) $user['id'] !== $expected)) {
+            $this->renderError($f3, $i18n, 'email.account_unavailable');
+            return;
+        }
+
+        if ($direct) {
+            $this->completeDirectLogin($session, $user, $current);
+            $f3->reroute('/account');
+            return;
+        }
+
         $session->createSession($user);
         $this->redirectToClient($f3, $session, $pending, $user);
     }
 
+
+    public function passkey(Base $f3, string $purpose, string $step): void
+    {
+        $db = $f3->get('DB');
+        $config = $f3->get('APP_CONFIG');
+        $origin = PasskeyService::origin($config);
+        $headers = $f3->get('HEADERS') ?: [];
+        if ($origin === null || ($headers['Origin'] ?? '') !== $origin
+            || strtolower(trim(explode(';', (string) ($headers['Content-Type'] ?? ''))[0])) !== 'application/json') {
+            $this->passkeyResponse(['error' => 'request'], 403);
+            return;
+        }
+        if (!PasskeyService::available($db, $config)) {
+            $this->passkeyResponse(['error' => 'unavailable'], 503);
+            return;
+        }
+
+        $body = (string) $f3->get('BODY');
+        $input = strlen($body) <= 32768 ? json_decode($body, true, 16) : null;
+        if (!is_array($input)) {
+            $this->passkeyResponse(['error' => 'request'], 400);
+            return;
+        }
+
+        $session = $this->sessions($f3);
+        $current = $session->currentUser();
+        $passkeys = new PasskeyService($db, $origin);
+        $binding = (string) ($current['id'] ?? '');
+        $pending = null;
+
+        if ($purpose === 'client') {
+            $pending = $session->pendingAuthorizeRequest();
+            $clients = new ClientService($db);
+            $client = $pending === null ? null : $clients->findActiveByClientId((string) $pending['client_id']);
+            if ($client === null || (int) $client['id'] !== (int) $pending['client_pk']
+                || !$this->clientAllowsPasskeys($client)
+                || !$clients->redirectUriAllowed((int) $client['id'], (string) $pending['redirect_uri'])
+                || !hash_equals($this->passkeyClientFlow($pending), is_string($input['flow'] ?? null) ? $input['flow'] : '')) {
+                $this->passkeyResponse(['error' => 'expired'], 409);
+                return;
+            }
+            $binding = $this->passkeyClientFlow($pending);
+        } elseif ($purpose === 'account') {
+            if ($current === null || !$session->hasRecentAuthentication()) {
+                $this->passkeyResponse(['error' => 'reauth'], 401);
+                return;
+            }
+            $binding .= ':' . $session->recentAuthenticationBinding();
+        }
+
+        try {
+            if ($purpose === 'account') {
+                $this->managePasskey($passkeys, $current, $binding, $step, $input);
+                return;
+            }
+
+            if ($step === 'options') {
+                $this->passkeyResponse($passkeys->authenticationOptions($purpose, $binding));
+                return;
+            }
+
+            $expected = $purpose === 'direct' && $current !== null ? (int) $current['id'] : null;
+            $user = $passkeys->authenticate($purpose, $binding, $input, $expected);
+            if ($pending === null) {
+                $this->completeDirectLogin($session, $user, $current);
+                $this->passkeyResponse(['redirect' => '/account']);
+                return;
+            }
+
+            session_regenerate_id(true);
+            $session->createSession($user);
+            $this->passkeyResponse(['redirect' => $this->clientCallback($f3, $session, $pending, $user)]);
+        } catch (WebAuthnException | InvalidArgumentException | \ValueError | \TypeError $exception) {
+            $this->passkeyResponse(['error' => 'verification'], 400);
+        } catch (PDOException $exception) {
+            if ($exception->getCode() === '23000') {
+                $this->passkeyResponse(['error' => 'verification'], 409);
+                return;
+            }
+            throw $exception;
+        }
+    }
+
+    private function managePasskey(PasskeyService $passkeys, array $user, string $binding, string $step, array $input): void
+    {
+        if ($step === 'options') {
+            $this->passkeyResponse($passkeys->registrationOptions($user, $binding));
+            return;
+        }
+
+        if ($step === 'delete') {
+            $id = filter_var($input['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if ($id === false) {
+                throw new InvalidArgumentException('Invalid passkey ID.');
+            }
+            $passkeys->delete((int) $user['id'], $id);
+        } else {
+            $passkeys->register($user, $binding, $input);
+        }
+
+        $this->passkeyResponse(['redirect' => $step === 'delete' ? '/account?passkey=deleted' : '/account?passkey=added']);
+    }
+
+    private function clientAllowsPasskeys(array $client): bool
+    {
+        $providers = array_map('strtolower', ClientService::csvToList((string) $client['enabled_providers']));
+        return in_array('email', $providers, true);
+    }
+
+    private function passkeyClientFlow(array $pending): string
+    {
+        return $this->emailFlowSignature(serialize($pending));
+    }
+
+    private function passkeyResponse(array|object $data, int $status = 200): void
+    {
+        http_response_code($status);
+        header('Cache-Control: no-store');
+        header('Content-Type: application/json; charset=UTF-8');
+        echo json_encode($data, JSON_THROW_ON_ERROR);
+    }
+
     private function renderLogin(Base $f3, I18n $i18n, array $client): void
     {
+        header('Cache-Control: no-store');
         $branding = $this->clientBranding($client);
+        $pending = $this->sessions($f3)->pendingAuthorizeRequest();
+        $passkeys = $pending !== null && $this->clientAllowsPasskeys($client)
+            && PasskeyService::available($f3->get('DB'), $f3->get('APP_CONFIG'));
 
         $this->render($f3, 'login.html', [
             'title' => $client['display_name'] . ' Login with Sorkos',
@@ -287,6 +519,8 @@ class AuthController
             'hide_split_header' => true,
             'client' => $client,
             'providers' => $this->providerChoices($i18n, ClientService::csvToList((string) $client['enabled_providers'])),
+            'passkey_endpoint' => $passkeys ? '/authorize/passkey' : '',
+            'passkey_flow' => $passkeys ? $this->passkeyClientFlow($pending) : '',
             'client_logo' => $branding['logo'],
             'client_icon' => $branding['icon'],
         ]);
@@ -326,6 +560,11 @@ class AuthController
 
     private function redirectToClient(Base $f3, SessionService $session, array $pending, array $user): void
     {
+        $this->externalRedirect($this->clientCallback($f3, $session, $pending, $user));
+    }
+
+    private function clientCallback(Base $f3, SessionService $session, array $pending, array $user): string
+    {
         $clientSession = $session->recordClientUsage((int) $user['id'], (int) $pending['client_pk']);
 
         if ($clientSession === null) {
@@ -336,7 +575,7 @@ class AuthController
         $code = $authorizationCodes->issue($pending, $user, (int) $clientSession['id']);
         $redirectUrl = $authorizationCodes->callbackUrl($pending, $code);
         $session->clearPendingAuthorizeRequest();
-        $this->externalRedirect($redirectUrl);
+        return $redirectUrl;
     }
 
     private function renderError(Base $f3, I18n $i18n, string $error): void
@@ -372,7 +611,7 @@ class AuthController
         $data['privacy_url'] = '/privacy/';
         $session = $this->sessions($f3);
 
-        if ($session->pendingAuthorizeRequest() === null) {
+        if ($f3->get('direct_login') || $session->pendingAuthorizeRequest() === null) {
             return $data;
         }
 
@@ -389,7 +628,7 @@ class AuthController
         $data['client_back_url'] = (string) ($data['client_back_url'] ?? '');
         $data['client_back_label'] = (string) ($data['client_back_label'] ?? '');
 
-        if (!empty($data['client_back_url']) || !is_array($data['client'] ?? null)) {
+        if ($f3->get('direct_login') || !empty($data['client_back_url']) || !is_array($data['client'] ?? null)) {
             return $data;
         }
 

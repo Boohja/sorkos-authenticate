@@ -1,19 +1,27 @@
 <include href="_layout_start.html" />
 <section class="panel auth-panel">
-    <h1 class="auth-title">
-        <span class="auth-client-mark">
-            <check if="{{ @client_logo }}">
-                <true><img class="client-logo" src="{{ @client_logo }}" alt="{{ @client.display_name }}"></true>
-                <false><strong class="client-name">{{ @client.display_name }}</strong></false>
-            </check>
-        </span>
-        <span class="auth-trust-row">
-            <span class="auth-trust-word">{{ @login.uses }}</span>
-            <img class="sorkos-auth-logo" src="/img/sorkos-landscape-light.svg" alt="Sorkos">
-        </span>
-    </h1>
+    <check if="{{ !empty(@direct_login) }}">
+        <true>
+            <h1>{{ @confirm_login ? @login.confirm_title : @login.direct_title }}</h1>
+            <p class="auth-copy">{{ @confirm_login ? @login.confirm_prompt : @login.direct_prompt }}</p>
+        </true>
+        <false>
+            <h1 class="auth-title">
+                <span class="auth-client-mark">
+                    <check if="{{ @client_logo }}">
+                        <true><img class="client-logo" src="{{ @client_logo }}" alt="{{ @client.display_name }}"></true>
+                        <false><strong class="client-name">{{ @client.display_name }}</strong></false>
+                    </check>
+                </span>
+                <span class="auth-trust-row">
+                    <span class="auth-trust-word">{{ @login.uses }}</span>
+                    <img class="sorkos-auth-logo" src="/img/sorkos-landscape-light.svg" alt="Sorkos">
+                </span>
+            </h1>
 
-    <p class="auth-copy">{{ @login.prompt }}</p>
+            <p class="auth-copy">{{ @login.prompt }}</p>
+        </false>
+    </check>
 
     <div class="actions">
         <repeat group="{{ @providers }}" value="{{ @provider }}">
@@ -30,6 +38,18 @@
                         <span>{{ @provider.label }}</span>
                     </button>
                 </false>
+            </check>
+            <check if="{{ @provider.name == 'email' && !empty(@passkey_endpoint) }}">
+                <div class="passkey-login"
+                     data-passkey-ui="{{ @passkey_endpoint }}"
+                     data-passkey-flow="{{ @passkey_flow ?? '' }}"
+                     data-passkey-pending="{{ @passkey.pending }}"
+                     data-passkey-cancelled="{{ @passkey.cancelled }}"
+                     data-passkey-error="{{ @passkey.login_error }}"
+                     data-passkey-expired="{{ @passkey.expired }}">
+                    <button class="button provider-button" type="button" data-passkey-action="get" hidden>{{ @passkey.sign_in }}</button>
+                    <p class="notice" role="status" data-passkey-status hidden></p>
+                </div>
             </check>
         </repeat>
     </div>

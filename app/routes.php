@@ -68,6 +68,31 @@ $f3->route(['GET /internal/cleanup', 'POST /internal/cleanup'], function (Base $
     (new App\Controllers\TasksController())->housekeeping($f3);
 });
 
+
+$f3->route('GET /login', function (Base $f3): void {
+    (new App\Controllers\AuthController())->login($f3);
+});
+
+foreach ([
+    'GET /login/email' => 'emailForm',
+    'POST /login/email' => 'sendEmailCode',
+    'GET /login/email/verify' => 'emailCodeForm',
+    'POST /login/email/verify' => 'verifyEmailCode',
+] as $route => $method) {
+    $f3->route($route, function (Base $f3) use ($method): void {
+        (new App\Controllers\AuthController())->$method($f3, true);
+    });
+}
+
+foreach (['/login/passkey' => 'direct', '/authorize/passkey' => 'client', '/account/passkeys' => 'account'] as $path => $purpose) {
+    $steps = $purpose === 'account' ? ['options', 'verify', 'delete'] : ['options', 'verify'];
+    foreach ($steps as $step) {
+        $f3->route('POST ' . $path . '/' . $step, function (Base $f3) use ($purpose, $step): void {
+            (new App\Controllers\AuthController())->passkey($f3, $purpose, $step);
+        });
+    }
+}
+
 $f3->route('GET /authorize', function (Base $f3): void {
     (new App\Controllers\AuthController())->authorize($f3);
 });

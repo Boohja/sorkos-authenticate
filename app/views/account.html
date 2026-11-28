@@ -47,6 +47,58 @@
                     <check if="{{ @account_display_name_updated }}">
                         <p class="notice account-update-notice">{{ @account.display_name_saved }}</p>
                     </check>
+                    <check if="{{ !empty(@account_passkeys_available) }}">
+                        <section class="account-passkeys" aria-labelledby="account-passkeys-title">
+                            <h3 id="account-passkeys-title">{{ @passkey.title }}</h3>
+                            <p>{{ @passkey.account_description }}</p>
+                            <check if="{{ @account_passkey_notice }}">
+                                <p class="notice account-update-notice" role="status">{{ @account_passkey_notice }}</p>
+                            </check>
+                            <div data-passkey-ui="/account/passkeys"
+                                 data-passkey-pending="{{ @passkey.pending }}"
+                                 data-passkey-cancelled="{{ @passkey.cancelled }}"
+                                 data-passkey-error="{{ @passkey.manage_error }}"
+                                 data-passkey-unsupported="{{ @passkey.unsupported }}"
+                                 data-passkey-confirm="{{ @passkey.delete_confirm }}">
+                                <check if="{{ @account_passkeys }}">
+                                    <true>
+                                        <ul class="passkey-list">
+                                            <repeat group="{{ @account_passkeys }}" value="{{ @key }}">
+                                                <li class="passkey-row">
+                                                    <div>
+                                                        <strong>{{ @key.label ?: @passkey.unnamed }}</strong>
+                                                        <small>{{ @passkey.added_on,@key.created_label | format }}</small>
+                                                        <check if="{{ @key.used_label }}">
+                                                            <small>{{ @passkey.used_on,@key.used_label | format }}</small>
+                                                        </check>
+                                                    </div>
+                                                    <check if="{{ @account_passkeys_manage }}">
+                                                        <button class="button danger-button compact-button" type="button" data-passkey-action="delete"
+                                                                data-passkey-id="{{ @key.id }}" aria-label="{{ @passkey.delete_named,(@key.label ?: @passkey.unnamed) | format }}" hidden>{{ @passkey.delete }}</button>
+                                                    </check>
+                                                </li>
+                                            </repeat>
+                                        </ul>
+                                    </true>
+                                    <false><p>{{ @passkey.empty }}</p></false>
+                                </check>
+                                <check if="{{ @account_passkeys_manage }}">
+                                    <true>
+                                        <form class="form-stack account-form" data-passkey-add hidden>
+                                            <label for="passkey-label">{{ @passkey.label }}</label>
+                                            <input id="passkey-label" name="passkey_label" maxlength="80" type="text" autocomplete="off" placeholder="{{ @passkey.label_example }}">
+                                            <button class="button" type="submit" data-passkey-action="create">{{ @passkey.add }}</button>
+                                        </form>
+                                    </true>
+                                    <false>
+                                        <p id="passkey-confirm-hint"><small>{{ @passkey.confirm_hint }}</small></p>
+                                        <a class="button" href="/login?confirm=1" aria-describedby="passkey-confirm-hint">{{ @passkey.confirm }}</a>
+                                    </false>
+                                </check>
+                                <p class="notice" role="status" data-passkey-status hidden></p>
+                            </div>
+                        </section>
+                    </check>
                 </section>
 
                 <section class="account-section">
@@ -109,7 +161,10 @@
             <div class="account-empty">
                 <h1>{{ @account.no_session }}</h1>
                 <p>{{ @account.no_session_text }}</p>
-                <a class="button" href="/">{{ @account.back_home }}</a>
+                <div class="form-actions">
+                    <a class="button primary" href="/login">{{ @login.sign_in }}</a>
+                    <a class="button" href="/">{{ @account.back_home }}</a>
+                </div>
             </div>
         </false>
     </check>

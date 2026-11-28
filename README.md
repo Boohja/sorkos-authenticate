@@ -17,7 +17,7 @@ Every config entry added to `app/config/config.php` or `app/config/local.example
 | `debug` | Enables verbose debug output when true. Keep false in production. |
 | `debug_footer` | Shows request, PHP session, pending authorize, email challenge, and auth-session lookup details in the page footer when true. Intended for local flow debugging only. |
 | `timezone` | PHP timezone used for generated timestamps. |
-| `base_url` | Public base URL. When it uses HTTPS, HTTP requests for the admin area are redirected to its HTTPS login. Production admin sign-in requires HTTPS. |
+| `base_url` | Public base URL. When it uses HTTPS, HTTP requests for the admin area are redirected to its HTTPS login. Production admin sign-in requires HTTPS. The hostname and origin also define the WebAuthn relying party. |
 | `https_proxy_ips` | Exact addresses of trusted proxy peers when TLS terminates before PHP. Only list proxies that overwrite `X-Forwarded-Proto` on every request. Leave empty when PHP receives the HTTPS state directly. |
 | `auth_secret` | App-wide cryptographic secret used for HMAC hashing of email login codes. Use a long random value in production. |
 | `session_ttl_days` | Lifetime of a central Sorkos Auth session in days. Defaults to `30`. Set to `-1` to disable server-side expiry. The persistent browser cookie still remains subject to browser cookie limits and user deletion. |
@@ -51,6 +51,28 @@ curl -X POST https://auth.example.test/internal/cleanup \
 ```
 
 Or simply call the endpoint with appended `?secret=...`
+
+## Direct sign-in and passkeys
+
+Apply `sql/2026_11_28_passkeys_and_direct_login.sql` before serving the
+updated application against an existing database. New installations use
+`sql/schema.sql`. Set `app.base_url` to the stable, public HTTPS URL of
+Sorkos Auth and enable the PHP OpenSSL extension for passkeys. For local
+testing, HTTPS or HTTP on `localhost` is supported.
+
+Deploy the repository files, including `lib/webauthn`. The runtime uses
+the bundled MIT-licensed WebAuthn v2.2.0 source from
+[lbuchs/WebAuthn](https://github.com/lbuchs/WebAuthn/tree/20adb4a240c3997bd8cac7dc4dde38ab0bea0ed1).
+Deployments require neither Composer nor npm. Composer is used locally for tests.
+
+`/login` signs users with existing Sorkos accounts into `/account`.
+Users can add and delete passkeys under Identity after a recent sign-in.
+Deleting a passkey removes its credential from Sorkos and stops new sign-ins using it. Active sessions
+can be managed separately, and email remains available as a fallback.
+The direct email flow expects the code in the browser that requested it.
+
+Clients with email login enabled also offer passkeys. Passkeys use the
+same account ID and authorization-code callback as email login.
 
 ## Development
 
