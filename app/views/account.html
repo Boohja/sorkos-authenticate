@@ -3,15 +3,78 @@
     <check if="{{ @account_user }}">
         <true>
             <div class="account-hero">
-                <check if="{{ @account_avatar_url }}">
-                    <true><img class="account-avatar" src="{{ @account_avatar_url }}" alt=""></true>
-                    <false><span class="account-avatar fallback" aria-hidden="true">{{ @account_user_initial }}</span></false>
-                </check>
+                <div class="account-avatar-controls" data-avatar data-csrf="{{ @account_avatar_csrf ?? '' }}"
+                     data-invalid="{{ @avatar.invalid }}"
+                     data-error-session-expired="{{ @avatar.errors.session_expired }}"
+                     data-error-stale-page="{{ @avatar.errors.stale_page }}"
+                     data-error-too-large="{{ @avatar.errors.too_large }}"
+                     data-error-upload-interrupted="{{ @avatar.errors.upload_interrupted }}"
+                     data-error-missing-upload="{{ @avatar.errors.missing_upload }}"
+                     data-error-invalid-image="{{ @avatar.errors.invalid_image }}"
+                     data-error-image-processing="{{ @avatar.errors.image_processing }}"
+                     data-error-storage-not-ready="{{ @avatar.errors.storage_not_ready }}"
+                     data-error-storage="{{ @avatar.errors.storage }}"
+                     data-error-server="{{ @avatar.errors.server }}"
+                     data-error-encode="{{ @avatar.errors.encode }}"
+                     data-error-network="{{ @avatar.errors.network }}"
+                     data-delete-confirm="{{ @avatar.delete_confirm }}" data-deleting="{{ @avatar.deleting }}">
+                    <button class="account-avatar{{ @account_avatar_url ? '' : ' fallback' }}" type="button"
+                            data-avatar-open aria-label="{{ @avatar.edit }}" aria-haspopup="dialog" disabled>
+                        <check if="{{ @account_avatar_url }}">
+                            <true><img src="{{ @account_avatar_url }}" alt=""></true>
+                            <false><span aria-hidden="true">{{ @account_user_initial }}</span></false>
+                        </check>
+                    </button>
+                    <button class="avatar-action avatar-edit" type="button" data-avatar-open
+                            aria-label="{{ @avatar.edit }}" title="{{ @avatar.edit }}" aria-haspopup="dialog" hidden>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="m4 20 4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Zm10-14 4 4"/>
+                        </svg>
+                    </button>
+                    <check if="{{ @account_avatar_url }}">
+                        <button class="avatar-action avatar-delete" type="button" data-avatar-delete
+                                aria-label="{{ @avatar.delete }}" title="{{ @avatar.delete }}" hidden>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>
+                            </svg>
+                        </button>
+                    </check>
+                    <dialog class="avatar-dialog" aria-labelledby="avatar-dialog-title">
+                        <form class="form-stack avatar-form">
+                            <h2 id="avatar-dialog-title">{{ @avatar.edit }}</h2>
+                            <label for="avatar-file">{{ @avatar.file }}</label>
+                            <input id="avatar-file" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
+                                   aria-describedby="avatar-file-hint" autofocus>
+                            <p id="avatar-file-hint">{{ @avatar.file_hint }}</p>
+                            <div class="avatar-crop" hidden>
+                                <canvas width="360" height="360" id="avatar-preview" tabindex="0"
+                                        aria-label="{{ @avatar.preview }}" aria-describedby="avatar-crop-hint"></canvas>
+                                <p id="avatar-crop-hint">{{ @avatar.crop_hint }}</p>
+                                <div class="avatar-zoom">
+                                    <label for="avatar-zoom">{{ @avatar.zoom }}</label>
+                                    <input id="avatar-zoom" type="range" min="0" max="1" step="0.01" value="0">
+                                </div>
+                            </div>
+                            <p class="notice error" data-avatar-error role="alert" hidden></p>
+                            <div class="avatar-dialog-actions">
+                                <button class="button" type="button" data-avatar-cancel>{{ @avatar.cancel }}</button>
+                                <button class="button primary" type="submit" data-avatar-save disabled>{{ @avatar.save }}</button>
+                            </div>
+                            <p class="avatar-saving" data-avatar-saving role="status" hidden>{{ @avatar.saving }}</p>
+                            <p class="avatar-sharing">{{ @avatar.sharing }}</p>
+                        </form>
+                    </dialog>
+                </div>
                 <div>
                     <h1>{{ @account_user_label }}</h1>
                     <p>{{ @account.intro }}</p>
                 </div>
             </div>
+
+            <p class="notice" data-avatar-feedback role="status" hidden></p>
+            <check if="{{ !empty(@account_avatar_status) }}">
+                <p class="notice avatar-feedback" role="status">{{ @account_avatar_status }}</p>
+            </check>
 
             <div class="account-grid">
                 <section class="account-section">

@@ -674,6 +674,11 @@
             "pattern": "^cst_[a-f0-9]{64}$",
             "description": "The opaque token returned by /token for the local session being checked.",
             "example": "cst_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          },
+          "include_avatar": {
+            "type": "boolean",
+            "default": false,
+            "description": "Request the current avatar URL for an active session whose connection has the profile scope. Use true in JSON or include_avatar=true in form data."
           }
         }
       },
@@ -685,6 +690,11 @@
             "type": "boolean",
             "description": "Whether this token still represents an active grant for the authenticated client.",
             "example": true
+          },
+          "avatar_url": {
+            "type": ["string", "null"],
+            "format": "uri",
+            "description": "Current profile picture URL, or null if there is no picture. Present only when requested for an active session with the profile scope."
           }
         }
       },

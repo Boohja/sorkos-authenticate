@@ -24,6 +24,18 @@ $f3->route(['GET /account', 'GET /account/'], function (Base $f3): void {
     (new App\Controllers\HomeController())->account($f3);
 });
 
+$f3->route('POST /account/avatar', function (Base $f3): void {
+    (new App\Controllers\AvatarController())->change($f3, false);
+});
+
+$f3->route('POST /account/avatar/delete', function (Base $f3): void {
+    (new App\Controllers\AvatarController())->change($f3, true);
+});
+
+$f3->route('GET /avatars/@key', function (Base $f3, array $params): void {
+    (new App\Controllers\AvatarController())->image($f3, $params);
+});
+
 $f3->route('POST /account/display-name', function (Base $f3): void {
     (new App\Controllers\HomeController())->updateDisplayName($f3);
 });

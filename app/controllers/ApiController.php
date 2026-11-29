@@ -77,12 +77,21 @@ class ApiController
             return;
         }
 
-        $active = (new SessionService($f3->get('DB'), (array) $f3->get('APP_CONFIG')))->clientSessionActive(
+        $session = (new SessionService($f3->get('DB'), (array) $f3->get('APP_CONFIG')))->clientSessionDetails(
             (int) $client['id'],
             $clientSessionToken
         );
 
-        $this->json(['active' => $active]);
+        $response = ['active' => $session !== null];
+        if ($session !== null && in_array($params['include_avatar'] ?? null, [true, 'true'], true)) {
+            $scopes = preg_split('/\s+/', strtolower(trim((string) ($session['scope'] ?? '')))) ?: [];
+            if (in_array('profile', $scopes, true)) {
+                $response['avatar_url'] = $session['avatar_url'];
+            }
+        }
+
+        header('Cache-Control: no-store');
+        $this->json($response);
     }
 
     public function logout(Base $f3): void

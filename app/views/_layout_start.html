@@ -7,8 +7,11 @@
     <link rel="icon" href="/favicon.ico" sizes="any">
     <link rel="icon" type="image/png" href="/favicon.png" sizes="32x32">
     <link rel="apple-touch-icon" href="/faviconL.png">
-    <link rel="stylesheet" href="/css/app.css?v=passkeys">
+    <link rel="stylesheet" href="/css/app.css?v=avatar">
     <script src="/js/app.js?v=admin-single-form" defer></script>
+    <check if="{{ !empty(@account_avatar_csrf) }}">
+        <script src="/js/avatar.js?v=errors" defer></script>
+    </check>
     <check if="{{ !empty(@passkey_endpoint) || !empty(@account_passkeys_manage) }}">
         <script src="/js/passkeys.js?v=2" defer></script>
     </check>

@@ -90,6 +90,12 @@ class HomeController
         $f3->set('account_user_label', $this->userLabel($user));
         $f3->set('account_user_initial', $this->initial($this->userLabel($user)));
         $f3->set('account_avatar_url', $this->safeImageUrl((string) ($user['avatar_url'] ?? '')));
+        $f3->set('account_avatar_csrf', $user === null ? '' : AvatarController::csrfToken((int) $user['id']));
+        $f3->set('account_avatar_status', match ($f3->get('GET.updated')) {
+            'avatar' => $i18n->t('avatar.saved'),
+            'avatar-deleted' => $i18n->t('avatar.deleted'),
+            default => '',
+        });
         $f3->set('account_identities', $identities);
         $this->setAccountPasskeys($f3, $i18n, $db, $user);
         $f3->set('account_provider_label', $this->providerSummary($identities));

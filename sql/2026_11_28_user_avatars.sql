@@ -1,0 +1,6 @@
+CREATE TABLE auth_user_avatars (
+  user_id BIGINT UNSIGNED PRIMARY KEY,
+  image_key CHAR(48) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
+  jpeg MEDIUMBLOB NOT NULL,
+  CONSTRAINT fk_avatar_user FOREIGN KEY (user_id) REFERENCES auth_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

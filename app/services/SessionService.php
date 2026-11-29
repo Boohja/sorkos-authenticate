@@ -282,15 +282,20 @@ class SessionService
 
     public function clientSessionActive(int $clientId, string $clientSessionToken): bool
     {
+        return $this->clientSessionDetails($clientId, $clientSessionToken) !== null;
+    }
+
+    public function clientSessionDetails(int $clientId, string $clientSessionToken): ?array
+    {
         if (
             $clientId < 1
             || preg_match('/^cst_[a-f0-9]{64}$/', $clientSessionToken) !== 1
         ) {
-            return false;
+            return null;
         }
 
         $stmt = $this->db->pdo()->prepare(
-            'SELECT 1
+            'SELECT connection.scope, u.avatar_url
              FROM auth_session_clients sc
              INNER JOIN auth_users u ON u.id = sc.user_id
              INNER JOIN auth_clients c ON c.id = sc.client_id
@@ -309,7 +314,9 @@ class SessionService
             'client_session_token' => $clientSessionToken,
         ]);
 
-        return $stmt->fetchColumn() !== false;
+        $details = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        return is_array($details) ? $details : null;
     }
 
     public static function describeUserAgent(string $userAgent): string
