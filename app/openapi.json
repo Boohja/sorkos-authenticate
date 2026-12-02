@@ -693,8 +693,8 @@
           },
           "avatar_url": {
             "type": ["string", "null"],
-            "format": "uri",
-            "description": "Current profile picture URL, or null if there is no picture. Present only when requested for an active session with the profile scope."
+            "format": "uri-reference",
+            "description": "Current picture as a root-relative Sorkos path, an absolute external URL, or null. Resolve relative paths against the Auth base URL configured by the client. Present only when requested for an active session with the profile scope."
           }
         }
       },
@@ -743,8 +743,9 @@
           },
           "avatar_url": {
             "type": ["string", "null"],
-            "format": "uri",
-            "example": null
+            "format": "uri-reference",
+            "description": "Root-relative Sorkos avatar path, absolute external URL, or null. Resolve relative paths against the Auth base URL configured by the client.",
+            "example": "/avatars/0123456789abcdef0123456789abcdef0123456789abcdef.jpg"
           },
           "preferred_language": {
             "type": ["string", "null"],

@@ -6,6 +6,7 @@ namespace App\Services;
 
 use InvalidArgumentException;
 use PDO;
+use PDOException;
 
 class AvatarService
 {
@@ -16,12 +17,35 @@ class AvatarService
     {
     }
 
-    public function save(int $userId, string $baseUrl, string $upload): void
+    public function save(int $userId, string $upload): void
     {
         $jpeg = self::normalize($upload);
         $key = bin2hex(random_bytes(24));
-        $url = rtrim($baseUrl, '/') . '/avatars/' . $key . '.jpg';
-        $this->write($userId, $url, $key, $jpeg);
+        $this->write($userId, '/avatars/' . $key . '.jpg', $key, $jpeg);
+    }
+
+    public function reference(int $userId, ?string $storedUrl): ?string
+    {
+        if ($storedUrl === null
+            || preg_match('~^(?i:https?)://[^/?#]+(/avatars/([a-f0-9]{48})\.jpg)$~D', $storedUrl, $match) !== 1
+        ) {
+            return $storedUrl;
+        }
+
+        // Old uploads embedded the Auth origin. Verify ownership before removing it.
+        try {
+            $stmt = $this->db->pdo()->prepare(
+                'SELECT 1 FROM auth_user_avatars WHERE user_id = :user_id AND image_key = :image_key'
+            );
+            $stmt->execute(['user_id' => $userId, 'image_key' => $match[2]]);
+
+            return $stmt->fetchColumn() !== false ? $match[1] : $storedUrl;
+        } catch (PDOException $exception) {
+            if ((int) ($exception->errorInfo[1] ?? 0) !== 1146) {
+                throw $exception;
+            }
+            return $storedUrl;
+        }
     }
 
     public function delete(int $userId): void

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Services\AuthorizationCodeService;
+use App\Services\AvatarService;
 use App\Services\ClientConnectionService;
 use App\Services\ClientService;
 use App\Services\SessionService;
@@ -86,7 +87,10 @@ class ApiController
         if ($session !== null && in_array($params['include_avatar'] ?? null, [true, 'true'], true)) {
             $scopes = preg_split('/\s+/', strtolower(trim((string) ($session['scope'] ?? '')))) ?: [];
             if (in_array('profile', $scopes, true)) {
-                $response['avatar_url'] = $session['avatar_url'];
+                $response['avatar_url'] = (new AvatarService($f3->get('DB')))->reference(
+                    (int) $session['user_id'],
+                    $session['avatar_url']
+                );
             }
         }
 

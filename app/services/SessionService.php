@@ -295,7 +295,7 @@ class SessionService
         }
 
         $stmt = $this->db->pdo()->prepare(
-            'SELECT connection.scope, u.avatar_url
+            'SELECT connection.scope, sc.user_id, u.avatar_url
              FROM auth_session_clients sc
              INNER JOIN auth_users u ON u.id = sc.user_id
              INNER JOIN auth_clients c ON c.id = sc.client_id

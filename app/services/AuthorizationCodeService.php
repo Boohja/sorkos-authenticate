@@ -114,11 +114,14 @@ class AuthorizationCodeService
                 $usedAt
             );
 
-            $pdo->commit();
-
             $scopes = preg_split('/\s+/', strtolower(trim((string) ($row['scope'] ?? '')))) ?: [];
             $sharesEmail = in_array('email', $scopes, true);
             $sharesProfile = in_array('profile', $scopes, true);
+            $avatarUrl = $sharesProfile
+                ? (new AvatarService($this->db))->reference((int) $row['user_id'], $row['avatar_url'])
+                : null;
+
+            $pdo->commit();
 
             return [
                 'client_session_token' => (string) $row['client_session_token'],
@@ -127,7 +130,7 @@ class AuthorizationCodeService
                     'email' => $sharesEmail && $row['email'] !== null ? (string) $row['email'] : null,
                     'email_verified' => $sharesEmail && (bool) $row['email_verified'],
                     'display_name' => $sharesProfile && $row['display_name'] !== null ? (string) $row['display_name'] : null,
-                    'avatar_url' => $sharesProfile && $row['avatar_url'] !== null ? (string) $row['avatar_url'] : null,
+                    'avatar_url' => $avatarUrl,
                     'preferred_language' => $sharesProfile && $row['preferred_language'] !== null
                         ? (string) $row['preferred_language']
                         : null,

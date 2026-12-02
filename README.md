@@ -78,15 +78,17 @@ same account ID and authorization-code callback as email login.
 
 For an existing database, apply
 `sql/2026_11_28_user_avatars.sql`. New installations already include the table
-in `sql/schema.sql`. Enable the PHP GD extension with JPEG support and set
-`app.base_url` to the public Auth URL that connected projects can reach.
+in `sql/schema.sql`. Enable the PHP GD extension with JPEG support.
 
-Sorkos returns the absolute image URL in `user.avatar_url` from `POST /token`
-for the `profile` scope. Confidential clients can refresh it through
-`POST /client/sessions/introspect` with `include_avatar=true`. The returned URL
-can be used in an image element without any credentials. Replacing or deleting
-a picture disables its previous Sorkos URL. Use the user's initial or another
-fallback when the API returns `null` or an image fails to load.
+Sorkos returns a root-relative image path such as `/avatars/<key>.jpg` in
+`user.avatar_url` from `POST /token` for the `profile` scope. Confidential
+clients can refresh it through `POST /client/sessions/introspect` with
+`include_avatar=true`. Resolve a non-null value against the Auth base URL
+configured in the client before using it in an image element, for example
+`new URL(avatarUrl, authBaseUrl).href`. This also handles absolute URLs for
+external images. Replacing or deleting a picture disables its previous Sorkos
+URL. Use the user's initial or another fallback when the API returns `null`
+or an image fails to load.
 
 ## Development
 

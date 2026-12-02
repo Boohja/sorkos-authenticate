@@ -54,7 +54,7 @@ class AvatarController
                     return;
                 }
 
-                $avatars->save($id, (string) ($config['app']['base_url'] ?? ''), $jpeg);
+                $avatars->save($id, $jpeg);
             }
         } catch (InvalidArgumentException) {
             $this->error(422, 'invalid-image');

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Services\AdminSetupService;
+use App\Services\AvatarService;
 use App\Services\ClientService;
 use App\Services\ClientRequestSigner;
 use App\Services\Db;
@@ -89,7 +90,8 @@ class HomeController
         $f3->set('account_user', $user);
         $f3->set('account_user_label', $this->userLabel($user));
         $f3->set('account_user_initial', $this->initial($this->userLabel($user)));
-        $f3->set('account_avatar_url', $this->safeImageUrl((string) ($user['avatar_url'] ?? '')));
+        $avatarUrl = $user === null ? null : (new AvatarService($db))->reference((int) $user['id'], $user['avatar_url']);
+        $f3->set('account_avatar_url', $this->safeImageUrl((string) $avatarUrl));
         $f3->set('account_avatar_csrf', $user === null ? '' : AvatarController::csrfToken((int) $user['id']));
         $f3->set('account_avatar_status', match ($f3->get('GET.updated')) {
             'avatar' => $i18n->t('avatar.saved'),
